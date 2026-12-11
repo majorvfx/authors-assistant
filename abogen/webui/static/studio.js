@@ -129,6 +129,14 @@
 
   async function setRange(range, { focusPage } = {}) {
     await flushSaves();
+    // Pick up edits made elsewhere before showing a new part of the text.
+    try {
+      const info = await request("/version");
+      if (info.revision && info.revision !== state.revision && !state.saveTimers.size && !state.saving.size) {
+        state.project = await request("");
+        state.revision = state.project.revision || info.revision;
+      }
+    } catch (_) {}
     state.range = range;
     renderSidebar();
     renderDoc();
@@ -1176,10 +1184,11 @@
       }
       const blob = await response.blob();
       const disposition = response.headers.get("Content-Disposition") || "";
-      const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plain = disposition.match(/filename="?([^";]+)"?/i);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = match ? decodeURIComponent(match[1]) : `export.${format}`;
+      link.download = encoded ? decodeURIComponent(encoded[1]) : plain ? plain[1] : `export.${format}`;
       document.body.append(link);
       link.click();
       link.remove();

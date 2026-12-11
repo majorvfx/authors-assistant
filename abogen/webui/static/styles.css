@@ -4330,3 +4330,19 @@ input[data-state="locked"] {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
 }
+
+/* Narrow screens: brand on its own line, navigation scrolls sideways. */
+@media (max-width: 1220px) {
+  .top-bar { flex-wrap: wrap; gap: 0.6rem; padding: 0.9rem 1rem; }
+  .top-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 0.2rem;
+  }
+  .top-actions::-webkit-scrollbar { display: none; }
+  .top-actions .btn { white-space: nowrap; padding: 0.4rem 0.8rem; }
+  .top-actions .theme-toggle { flex: none; margin-left: auto; }
+  .main { padding: 1.25rem 1rem 2rem; box-sizing: border-box; }
+}

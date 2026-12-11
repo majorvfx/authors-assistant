@@ -90,6 +90,7 @@
 .studio-drop__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .studio-drop { position: relative; }
 .studio-drop:focus-within { border-color: var(--accent); }
+.studio-home > *, .studio-home__side > * { min-width: 0; }
 .studio-home__side { display: grid; gap: 1.5rem; min-width: 0; }
 .studio-project-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
 .studio-project { position: relative; }
@@ -508,6 +509,18 @@
 .studio-resizer--y:hover::after,
 .studio-resizer--y.is-dragging::after { left: 40%; right: 40%; top: 4px; height: 2px; }
 body.is-resizing { user-select: none; }
+
+/* Medium screens: the assistant takes the sidebar's place instead of
+   squeezing the text. */
+@media (min-width: 961px) and (max-width: 1279px) {
+  .studio.has-assistant {
+    grid-template-columns: var(--assistant-w) minmax(0, 1fr);
+    grid-template-areas:
+      "assistant main"
+      "player player";
+  }
+  .studio.has-assistant .studio-sidebar { display: none; }
+}
 
 @media (max-width: 960px) {
   .studio-home { grid-template-columns: 1fr; }

@@ -128,6 +128,10 @@ class TTSBackend:
             for token in getattr(segment, "tokens", None) or []:
                 start = getattr(token, "start_ts", None)
                 end = getattr(token, "end_ts", None)
+                if end is None or end <= 0:
+                    # Engines report "no timing" (punctuation, unaligned
+                    # words) as 0.0; let the aligner fill those in.
+                    start = end = None
                 tokens.append(
                     (
                         getattr(token, "text", ""),
@@ -148,6 +152,30 @@ class TTSBackend:
                 except Exception:
                     pass
             self._pipelines.clear()
+
+
+_DOWNLOAD_HINTS = ("huggingface", "hf_hub", "403", "connection", "resolve host", "timed out", "offline", "urlopen")
+
+
+def friendly_error(exc: BaseException) -> str:
+    """Turn common engine failures into something an author can act on."""
+    message = str(exc) or exc.__class__.__name__
+    lowered = message.lower()
+    if any(hint in lowered for hint in _DOWNLOAD_HINTS):
+        return (
+            "Couldn't download the voice model. The first recording needs an internet "
+            "connection (about 330 MB, once). Check the connection and try again. "
+            f"Details: {message}"
+        )
+    if "out of memory" in lowered or "cuda error" in lowered:
+        return (
+            "The graphics card ran out of memory. Close other programs that use the GPU, "
+            "or untick Use GPU in the Voice panel to record on the CPU. "
+            f"Details: {message}"
+        )
+    if "espeak" in lowered:
+        return f"espeak-ng isn't installed or couldn't be found. Install it and restart. Details: {message}"
+    return message
 
 
 @dataclass
@@ -318,7 +346,7 @@ class StudioGenerator:
         except Exception as exc:  # pragma: no cover - exercised with real engines
             logger.exception("[studio] Generation job %s failed", job.id)
             job.status = "failed"
-            job.error = str(exc) or exc.__class__.__name__
+            job.error = friendly_error(exc)
         finally:
             job.current_paragraph = None
             job.finished_at = time.time()
