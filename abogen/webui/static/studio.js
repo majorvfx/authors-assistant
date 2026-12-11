@@ -774,6 +774,207 @@
     if (event.isTrusted && exportEl.open && !exportEl.contains(event.target)) exportEl.open = false;
   });
 
+  // ------------------------------------------------------------- assistant
+  const assistantEl = $("studio-assistant");
+  const assistantToggle = $("studio-assistant-toggle");
+  const assistantStatus = $("assistant-status");
+  const assistantResults = $("assistant-results");
+  const assistantInstruction = $("assistant-instruction");
+  const editorBase = api.replace(/\/projects\/[^/]+$/, "");
+  let lastEditorParagraphs = [];
+
+  // Remember which paragraphs the author last selected or clicked in, since
+  // clicking the assistant panel clears the editor's selection.
+  function captureSelection(event) {
+    const selection = window.getSelection();
+    if (!selection.rangeCount || !editorEl.contains(selection.anchorNode)) return;
+    const range = selection.getRangeAt(0);
+    const ids = [...editorEl.querySelectorAll("p[data-pid]")]
+      .filter((el) => range.intersectsNode(el))
+      .map((el) => el.dataset.pid);
+    if (ids.length) { lastEditorParagraphs = ids; root.dataset.lastParagraphs = ids.join(","); }
+  }
+  document.addEventListener("selectionchange", captureSelection);
+  editorEl.addEventListener("mouseup", () => setTimeout(captureSelection, 0));
+  editorEl.addEventListener("keyup", captureSelection);
+  editorEl.addEventListener("focusout", captureSelection);
+  assistantEl.addEventListener("pointerdown", captureSelection, true);
+
+  async function toggleAssistant() {
+    const open = assistantEl.hidden;
+    assistantEl.hidden = !open;
+    root.classList.toggle("has-assistant", open);
+    assistantToggle.setAttribute("aria-expanded", String(open));
+    drawWave();
+    if (open) {
+      assistantInstruction.focus();
+      try {
+        const response = await fetch(`${editorBase}/assistant/status`);
+        const status = await response.json();
+        $("assistant-model").innerHTML = status.configured
+          ? `Using <strong></strong>. Change it under Settings › LLM.`
+          : `No AI model set up yet. Add an address, API key and model under <a class="studio-link" href="/settings/#llm">Settings › LLM</a>. Local models (Ollama, LM Studio) and cloud APIs (OpenAI, Claude, OpenRouter) both work.`;
+        const strong = $("assistant-model").querySelector("strong");
+        if (strong) strong.textContent = status.model;
+      } catch (_) {}
+    }
+  }
+
+  function words(text) {
+    return text.match(/\s+|[^\s]+/g) || [];
+  }
+
+  // Word-level diff (longest common subsequence) for showing suggestions.
+  function diffHtml(oldText, newText) {
+    const a = words(oldText);
+    const b = words(newText);
+    if (a.length * b.length > 400000) {
+      return [{ type: "del", text: oldText }, { type: "ins", text: newText }];
+    }
+    const dp = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i -= 1) {
+      for (let j = b.length - 1; j >= 0; j -= 1) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const parts = [];
+    const push = (type, text) => {
+      const last = parts[parts.length - 1];
+      if (last && last.type === type) last.text += text; else parts.push({ type, text });
+    };
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { push("same", a[i]); i += 1; j += 1; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { push("del", a[i]); i += 1; }
+      else { push("ins", b[j]); j += 1; }
+    }
+    while (i < a.length) { push("del", a[i]); i += 1; }
+    while (j < b.length) { push("ins", b[j]); j += 1; }
+    return parts;
+  }
+
+  function renderDiff(container, oldText, newText) {
+    for (const part of diffHtml(oldText, newText)) {
+      const node = part.type === "same" ? document.createTextNode(part.text) : document.createElement(part.type);
+      if (part.type !== "same") node.textContent = part.text;
+      container.append(node);
+    }
+  }
+
+  async function askAssistant() {
+    const instruction = assistantInstruction.value.trim();
+    if (!instruction) { assistantStatus.textContent = "Type an instruction first."; return; }
+    const scope = document.querySelector('input[name="assistant-scope"]:checked').value;
+    const payload = { instruction };
+    if (scope === "selection") {
+      const visible = new Set([...editorEl.querySelectorAll("p[data-pid]")].map((el) => el.dataset.pid));
+      captureSelection();
+      let ids = lastEditorParagraphs.filter((id) => visible.has(id));
+      if (!ids.length && state.activePid && visible.has(state.activePid)) ids = [state.activePid];
+      if (!ids.length) { assistantStatus.textContent = "Select some text or click in a paragraph first."; return; }
+      payload.paragraph_ids = ids;
+    } else {
+      payload.section_ids = selectedIds();
+      if (!payload.section_ids.length) { assistantStatus.textContent = `Select ${state.project.section_label} first.`; return; }
+    }
+    await flushSaves();
+    assistantStatus.textContent = "Thinking…";
+    assistantResults.innerHTML = "";
+    try {
+      const result = await request("/assistant", { method: "POST", body: JSON.stringify(payload) });
+      showSuggestions(result);
+    } catch (error) {
+      assistantStatus.textContent = error.message;
+    }
+  }
+
+  function showSuggestions(result) {
+    assistantResults.innerHTML = "";
+    const count = result.edits.length;
+    assistantStatus.textContent = count
+      ? `${count} suggested edit${count === 1 ? "" : "s"}. Review each one, or accept them all.`
+      : "No changes suggested.";
+    if (result.summary) {
+      const summary = document.createElement("p");
+      summary.className = "studio-assistant__summary studio-muted";
+      summary.textContent = result.summary;
+      assistantResults.append(summary);
+    }
+    if (count > 1) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "studio-btn";
+      all.textContent = "Accept all";
+      all.addEventListener("click", async () => {
+        for (const card of assistantResults.querySelectorAll('.studio-edit:not([data-state])')) {
+          await acceptEdit(card, false);
+        }
+        maybeRegenerate();
+      });
+      assistantResults.append(all);
+    }
+    for (const edit of result.edits) {
+      const card = document.createElement("div");
+      card.className = "studio-edit";
+      card.dataset.pid = edit.paragraph_id;
+      card._edit = edit;
+      const diff = document.createElement("div");
+      diff.className = "studio-edit__diff";
+      if (edit.new_text) renderDiff(diff, edit.old_text, edit.new_text);
+      else { const del = document.createElement("del"); del.textContent = edit.old_text; diff.append(del, document.createTextNode(" (delete paragraph)")); }
+      const buttons = document.createElement("div");
+      buttons.className = "studio-edit__buttons";
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "studio-btn studio-btn--primary";
+      accept.textContent = "Accept";
+      accept.addEventListener("click", async () => { await acceptEdit(card, true); });
+      const reject = document.createElement("button");
+      reject.type = "button";
+      reject.className = "studio-btn";
+      reject.textContent = "Reject";
+      reject.addEventListener("click", () => { card.dataset.state = "rejected"; buttons.remove(); });
+      const goto = document.createElement("button");
+      goto.type = "button";
+      goto.className = "studio-link studio-edit__goto";
+      goto.textContent = "Show in text";
+      goto.addEventListener("click", () => paragraphEl(edit.paragraph_id)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      buttons.append(accept, reject, goto);
+      card.append(diff, buttons);
+      assistantResults.append(card);
+    }
+  }
+
+  async function acceptEdit(card, regenerate) {
+    const edit = card._edit;
+    try {
+      const result = await request(`/paragraphs/${edit.paragraph_id}`, {
+        method: "PUT",
+        body: JSON.stringify({ text: edit.new_text, expected_text: edit.old_text }),
+      });
+      const section = state.project.sections.find((s) => s.id === result.section_id);
+      if (section) section.paragraphs = result.paragraphs;
+      const body = editorEl.querySelector(`.studio-doc-section__body[data-section-id="${result.section_id}"]`);
+      if (body) {
+        body.innerHTML = "";
+        result.paragraphs.forEach((p) => body.append(paragraphElement(p)));
+      }
+      card.dataset.state = "accepted";
+      card.querySelector(".studio-edit__buttons .studio-btn--primary")?.remove();
+      card.querySelector(".studio-edit__buttons .studio-btn")?.remove();
+      renderSidebar();
+      drawWave();
+      if (regenerate) maybeRegenerate();
+    } catch (error) {
+      assistantStatus.textContent = `Couldn't apply that edit: ${error.message}`;
+    }
+  }
+
+  function maybeRegenerate() {
+    if ($("assistant-autogen").checked) generate(true);
+  }
+
   root.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action]");
     if (!button) return;
@@ -786,6 +987,8 @@
     else if (action === "regenerate-all") generate(false);
     else if (action === "select-all") { state.project.sections.forEach((s) => state.selected.add(s.id)); onSelectionChanged(); }
     else if (action === "select-none") { state.selected.clear(); onSelectionChanged(); }
+    else if (action === "toggle-assistant") toggleAssistant();
+    else if (action === "assistant-ask") askAssistant();
   });
 
   document.addEventListener("keydown", (event) => {

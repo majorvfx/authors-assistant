@@ -381,3 +381,80 @@ def api_export_document(project_id: str):
         as_attachment=True,
         download_name=f"{safe_stem(project.title)}.{fmt}",
     )
+
+
+# ---------------------------------------------------------------------------
+# Paragraph edits and the AI assistant
+# ---------------------------------------------------------------------------
+
+
+@studio_bp.put("/api/projects/<project_id>/paragraphs/<paragraph_id>")
+def api_update_paragraph(project_id: str, paragraph_id: str):
+    """Replace one paragraph. With ``expected_text`` the edit is refused if
+    the paragraph changed since (for example, an assistant suggestion that is
+    accepted after the author kept typing)."""
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text")
+    if not isinstance(text, str):
+        return jsonify({"error": "text is required"}), 400
+    store = get_store()
+    _load_or_404(project_id)
+    with store.editing(project_id) as project:
+        try:
+            section, paragraph = project.find_paragraph(paragraph_id)
+        except KeyError:
+            abort(404)
+        expected = payload.get("expected_text")
+        if isinstance(expected, str) and expected.strip() != paragraph.text.strip():
+            return jsonify({"error": "This paragraph changed since the suggestion was made."}), 409
+        changes = store.update_paragraph_text(project, paragraph_id, text)
+        paragraphs = _paragraph_payload(project, section)
+    return jsonify({"section_id": section.id, "changes": changes, "paragraphs": paragraphs})
+
+
+@studio_bp.get("/api/assistant/status")
+def api_assistant_status():
+    from abogen.studio.assistant import assistant_status
+
+    if current_app.config.get("STUDIO_LLM_CONFIGURATION") is not None:
+        config = current_app.config["STUDIO_LLM_CONFIGURATION"]
+        return jsonify({"configured": config.is_configured(), "model": config.model})
+    try:
+        status = assistant_status()
+    except Exception:
+        logger.exception("Could not read assistant settings")
+        status = {"configured": False, "model": ""}
+    status.pop("base_url", None)
+    return jsonify(status)
+
+
+@studio_bp.post("/api/projects/<project_id>/assistant")
+def api_assistant(project_id: str):
+    from abogen.studio.assistant import AssistantError, propose_edits
+
+    project = _load_or_404(project_id)
+    payload = request.get_json(silent=True) or {}
+    paragraph_ids = payload.get("paragraph_ids")
+    section_ids = payload.get("section_ids")
+    wanted = set(paragraph_ids) if isinstance(paragraph_ids, list) and paragraph_ids else None
+    sections = section_ids if isinstance(section_ids, list) and section_ids else None
+    paragraphs = [
+        {"id": p.id, "text": p.text}
+        for _section, p in project.iter_paragraphs(None if wanted else sections)
+        if wanted is None or p.id in wanted
+    ]
+    try:
+        result = propose_edits(
+            str(payload.get("instruction") or ""),
+            paragraphs,
+            title=project.title,
+            configuration=current_app.config.get("STUDIO_LLM_CONFIGURATION"),
+            complete=current_app.config.get("STUDIO_LLM_COMPLETE"),
+        )
+    except AssistantError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:  # pragma: no cover - network and model failures
+        logger.exception("Assistant request failed")
+        return jsonify({"error": f"The AI request failed: {exc}"}), 502
+    result["paragraph_count"] = len(paragraphs)
+    return jsonify(result)

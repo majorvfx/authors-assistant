@@ -213,6 +213,57 @@
 .studio-export__label { width: 100%; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .studio-export .studio-btn { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 
+/* -- assistant ----------------------------------------------------------- */
+.studio.has-assistant {
+  grid-template-columns: 260px minmax(0, 1fr) 340px;
+  grid-template-areas:
+    "sidebar main assistant"
+    "player player player";
+}
+.studio-assistant {
+  grid-area: assistant;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  overflow: auto;
+}
+.studio-assistant[hidden] { display: none; }
+.studio-assistant__head { display: flex; justify-content: space-between; align-items: center; }
+.studio-assistant__head h2 { margin: 0; font-size: 1.05rem; }
+.studio-assistant__scope { border: 0; padding: 0; margin: 0; display: grid; gap: 0.3rem; }
+.studio-assistant textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  font-size: 0.92rem;
+  color: var(--text);
+  background: var(--bg-alt);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  padding: 0.6rem;
+  resize: vertical;
+}
+.studio-assistant__actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.studio-assistant__results { display: grid; gap: 0.7rem; }
+.studio-assistant__summary { margin: 0; font-size: 0.9rem; }
+.studio-edit {
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 0.7rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.studio-edit[data-state="accepted"] { border-color: rgba(52, 211, 153, 0.5); opacity: 0.7; }
+.studio-edit[data-state="rejected"] { opacity: 0.45; }
+.studio-edit__diff { font-family: "Georgia", "Times New Roman", serif; }
+.studio-edit__diff del { color: #fca5a5; background: rgba(248, 113, 113, 0.14); text-decoration: line-through; }
+.studio-edit__diff ins { color: #86efac; background: rgba(52, 211, 153, 0.14); text-decoration: none; }
+.studio-edit__buttons { display: flex; gap: 0.4rem; align-items: center; }
+.studio-edit__buttons .studio-btn { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.studio-edit__goto { margin-left: auto; font-size: 0.82rem; }
+
 /* -- player -------------------------------------------------------------- */
 .studio-player {
   grid-area: player;
@@ -244,9 +295,10 @@
 
 @media (max-width: 900px) {
   .studio-home { grid-template-columns: 1fr; }
-  .studio {
+  .studio,
+  .studio.has-assistant {
     grid-template-columns: 1fr;
-    grid-template-areas: "sidebar" "main" "player";
+    grid-template-areas: "sidebar" "main" "assistant" "player";
     height: auto;
   }
   .studio-editor { max-height: 60vh; }

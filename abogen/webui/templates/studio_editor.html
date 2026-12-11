@@ -76,6 +76,7 @@
           <p class="studio-muted studio-small" id="export-note"></p>
         </div>
       </details>
+      <button type="button" class="studio-btn" data-action="toggle-assistant" id="studio-assistant-toggle" aria-expanded="false">✦ Assistant</button>
       <span class="studio-toolbar__spacer"></span>
       <label class="studio-check" title="Scroll the document to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
       <span class="studio-save" id="studio-save" aria-live="polite"></span>
@@ -86,6 +87,26 @@
     </div>
     <p class="studio-muted studio-small studio-hint">Tip: while audio plays, click any word to jump there. Alt+click jumps even when paused. Paragraphs with an amber edge have changed since their audio was made; press Generate audio to update just those.</p>
   </section>
+
+  <aside class="studio-assistant card" id="studio-assistant" hidden>
+    <div class="studio-assistant__head">
+      <h2>Assistant</h2>
+      <button type="button" class="studio-link" data-action="toggle-assistant" aria-label="Close assistant">✕</button>
+    </div>
+    <p class="studio-muted studio-small" id="assistant-model"></p>
+    <fieldset class="studio-assistant__scope">
+      <legend class="studio-muted studio-small">Work on</legend>
+      <label class="studio-check"><input type="radio" name="assistant-scope" value="selection" checked> Paragraphs I've selected or clicked in</label>
+      <label class="studio-check"><input type="radio" name="assistant-scope" value="sections"> All selected {{ project.section_label }}</label>
+    </fieldset>
+    <textarea id="assistant-instruction" rows="4" placeholder="For example: tighten the prose, fix the dialogue punctuation, or spell out numbers so they read aloud well."></textarea>
+    <div class="studio-assistant__actions">
+      <button type="button" class="studio-btn studio-btn--primary" data-action="assistant-ask">Suggest edits</button>
+      <label class="studio-check studio-small"><input type="checkbox" id="assistant-autogen" checked> Re-record accepted paragraphs</label>
+    </div>
+    <p class="studio-small" id="assistant-status" aria-live="polite"></p>
+    <div class="studio-assistant__results" id="assistant-results"></div>
+  </aside>
 
   <footer class="studio-player card" id="studio-player">
     <div class="studio-player__controls">
