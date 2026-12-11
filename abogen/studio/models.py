@@ -10,6 +10,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
 PARAGRAPH_SPLIT = re.compile(r"\n[ \t]*\n+")
+PAGE_TITLE = re.compile(r"^Page (\d+)$")
+
+# A typical printed book page. Used to number pages when the source file has
+# no page information of its own (EPUB, Markdown, text, Word without breaks).
+WORDS_PER_PAGE = 300
 
 STATUS_READY = "ready"  # audio matches the current text and voice settings
 STATUS_STALE = "stale"  # audio exists but text or voice settings changed
@@ -89,6 +94,8 @@ class Paragraph:
     duration: float = 0.0
     words: List[WordTiming] = field(default_factory=list)
     timing_exact: bool = False  # True when timings came from the engine
+    page: int = 1  # page the paragraph starts on
+    audio_text: Optional[str] = None  # the text the current audio was made from
 
     def content_key(self, voice: VoiceSettings) -> str:
         payload = f"{voice.fingerprint()}\n{self.text}"
@@ -102,6 +109,7 @@ class Paragraph:
         return STATUS_READY
 
     def clear_audio(self) -> None:
+        self.audio_text = None
         self.audio_file = None
         self.audio_key = None
         self.duration = 0.0
@@ -109,8 +117,8 @@ class Paragraph:
         self.timing_exact = False
 
     @classmethod
-    def create(cls, text: str) -> "Paragraph":
-        return cls(id=new_id("p"), text=text)
+    def create(cls, text: str, page: int = 1) -> "Paragraph":
+        return cls(id=new_id("p"), text=text, page=page)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Paragraph":
@@ -122,6 +130,8 @@ class Paragraph:
             duration=float(data.get("duration", 0.0)),
             words=[WordTiming.from_dict(w) for w in data.get("words", [])],
             timing_exact=bool(data.get("timing_exact", False)),
+            page=max(1, int(data.get("page", 1) or 1)),
+            audio_text=data.get("audio_text"),
         )
 
 
@@ -160,6 +170,7 @@ class StudioProject:
     title: str
     source_filename: str = ""
     section_label: str = "chapters"  # "chapters" or "pages"
+    page_source: str = "estimated"  # "source" (from the file) or "estimated"
     voice: VoiceSettings = field(default_factory=VoiceSettings)
     sections: List[Section] = field(default_factory=list)
     metadata: Dict[str, str] = field(default_factory=dict)
@@ -181,13 +192,40 @@ class StudioProject:
                     return section, paragraph
         raise KeyError(f"Unknown paragraph: {paragraph_id}")
 
-    def iter_paragraphs(self, section_ids: Optional[Iterable[str]] = None):
+    def iter_paragraphs(
+        self,
+        section_ids: Optional[Iterable[str]] = None,
+        pages: Optional[tuple] = None,
+    ):
+        """Yield (section, paragraph), optionally limited to some sections
+        and/or an inclusive (first, last) page range."""
         wanted = set(section_ids) if section_ids is not None else None
         for section in self.sections:
             if wanted is not None and section.id not in wanted:
                 continue
             for paragraph in section.paragraphs:
+                if pages is not None and not (pages[0] <= paragraph.page <= pages[1]):
+                    continue
                 yield section, paragraph
+
+    @property
+    def page_count(self) -> int:
+        return max((p.page for _, p in self.iter_paragraphs()), default=1)
+
+    def assign_pages(self) -> None:
+        """Number pages from the source ("Page N" sections) or by word count."""
+        sources = [PAGE_TITLE.match(s.title or "") for s in self.sections]
+        if self.sections and all(sources):
+            self.page_source = "source"
+            for section, match in zip(self.sections, sources):
+                for paragraph in section.paragraphs:
+                    paragraph.page = int(match.group(1))
+            return
+        self.page_source = "estimated"
+        words_before = 0
+        for _, paragraph in self.iter_paragraphs():
+            paragraph.page = 1 + words_before // WORDS_PER_PAGE
+            words_before += len(paragraph.text.split())
 
     @property
     def text(self) -> str:
@@ -204,6 +242,7 @@ class StudioProject:
             title=str(data.get("title", "")),
             source_filename=str(data.get("source_filename", "")),
             section_label=str(data.get("section_label", "chapters")),
+            page_source=str(data.get("page_source", "estimated")),
             voice=VoiceSettings.from_dict(data.get("voice")),
             sections=[Section.from_dict(s) for s in data.get("sections", [])],
             metadata={str(k): str(v) for k, v in (data.get("metadata") or {}).items()},

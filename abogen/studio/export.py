@@ -50,9 +50,10 @@ def chapter_marks(
     project: StudioProject,
     section_ids: Optional[Iterable[str]] = None,
     gap: float = DEFAULT_PARAGRAPH_GAP,
+    pages: Optional[tuple] = None,
 ) -> List[Dict[str, Any]]:
     """Start/end times of each section in the exported audio."""
-    timeline = store.timeline(project, section_ids, gap)
+    timeline = store.timeline(project, section_ids, gap, pages)
     by_section: Dict[str, Dict[str, Any]] = {}
     order: List[str] = []
     for entry in timeline["paragraphs"]:
@@ -101,12 +102,13 @@ def export_audio(
     fmt: str,
     section_ids: Optional[Iterable[str]] = None,
     gap: float = DEFAULT_PARAGRAPH_GAP,
+    pages: Optional[tuple] = None,
 ) -> Path:
     fmt = (fmt or "").lower()
     if fmt not in AUDIO_FORMATS:
         raise ExportError(f"Unsupported audio format: {fmt}")
     section_list = list(section_ids) if section_ids is not None else None
-    mix = store.render_mix(project, section_list, gap)
+    mix = store.render_mix(project, section_list, gap, pages)
     if mix is None:
         raise ExportError("No audio has been generated yet.")
     exports = store.project_dir(project.id) / "exports"
@@ -124,7 +126,7 @@ def export_audio(
         if author:
             lines.append(f"artist={_escape_meta(author)}")
         lines.append("genre=Audiobook")
-        for mark in chapter_marks(store, project, section_list, gap):
+        for mark in chapter_marks(store, project, section_list, gap, pages):
             lines += [
                 "[CHAPTER]",
                 "TIMEBASE=1/1000",
@@ -158,35 +160,50 @@ def export_audio(
     return target
 
 
-def _section_blocks(project: StudioProject, section_ids: Optional[Iterable[str]]):
+def _section_blocks(
+    project: StudioProject,
+    section_ids: Optional[Iterable[str]],
+    pages: Optional[tuple] = None,
+):
     wanted = set(section_ids) if section_ids is not None else None
     for section in project.sections:
         if wanted is not None and section.id not in wanted:
             continue
-        paragraphs = [p.text for p in section.paragraphs]
+        chosen = [
+            p for p in section.paragraphs
+            if pages is None or pages[0] <= p.page <= pages[1]
+        ]
+        if not chosen:
+            continue
         title = section.title
+        paragraphs = [p.text for p in chosen]
         # Chapters usually begin with their heading text; use it as the heading.
-        if paragraphs and paragraphs[0].strip() == (title or "").strip():
+        if paragraphs[0].strip() == (title or "").strip() and chosen[0] is section.paragraphs[0]:
             paragraphs = paragraphs[1:]
+        elif chosen[0] is not section.paragraphs[0]:
+            title = ""  # range starts mid-chapter: no heading
         yield title, paragraphs
 
 
 def export_document(
-    project: StudioProject, fmt: str, section_ids: Optional[Iterable[str]] = None
+    project: StudioProject,
+    fmt: str,
+    section_ids: Optional[Iterable[str]] = None,
+    pages: Optional[tuple] = None,
 ) -> bytes:
     fmt = (fmt or "").lower()
-    pages = project.section_label == "pages"
+    page_layout = project.section_label == "pages"
     if fmt == "txt":
         parts: List[str] = []
-        for title, paragraphs in _section_blocks(project, section_ids):
-            if not pages and title:
+        for title, paragraphs in _section_blocks(project, section_ids, pages):
+            if not page_layout and title:
                 parts.append(title)
             parts.extend(paragraphs)
         return ("\n\n".join(parts) + "\n").encode("utf-8")
     if fmt == "md":
         parts = [f"# {project.title}"]
-        for title, paragraphs in _section_blocks(project, section_ids):
-            if not pages and title:
+        for title, paragraphs in _section_blocks(project, section_ids, pages):
+            if not page_layout and title:
                 parts.append(f"## {title}")
             parts.extend(paragraphs)
         return ("\n\n".join(parts) + "\n").encode("utf-8")
@@ -200,8 +217,8 @@ def export_document(
         if author and author != "Unknown":
             document.core_properties.author = author
         first = True
-        for title, paragraphs in _section_blocks(project, section_ids):
-            if pages:
+        for title, paragraphs in _section_blocks(project, section_ids, pages):
+            if page_layout:
                 if not first and document.paragraphs:
                     document.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
             elif title:

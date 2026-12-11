@@ -1,25 +1,31 @@
 {% extends "base.html" %}
-{% block title %}{{ project.title }} · Editor{% endblock %}
+{% block title %}{{ project.title }} · Author's Assistant{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='studio.css') }}">
 <div class="studio" id="studio"
      data-project-id="{{ project.id }}"
      data-api-base="{{ url_for('studio.api_get_project', project_id=project.id) }}">
-  <aside class="studio-sidebar card">
+
+  <aside class="studio-sidebar" id="studio-sidebar">
     <div class="studio-sidebar__head">
       <a class="studio-link" href="{{ url_for('studio.studio_index') }}">‹ All documents</a>
       <h1 class="studio-title" id="studio-title">{{ project.title }}</h1>
+      <p class="studio-muted studio-small" id="studio-doc-meta"></p>
     </div>
-    <div class="studio-sidebar__label">
-      <span id="studio-section-label">{{ project.section_label|capitalize }}</span>
-      <span class="studio-sidebar__select">
-        <button type="button" class="studio-link" data-action="select-all">All</button> ·
-        <button type="button" class="studio-link" data-action="select-none">None</button>
-      </span>
-    </div>
-    <ul class="studio-sections" id="studio-sections"></ul>
 
-    <details class="studio-voice" open>
+    <div class="studio-block">
+      <div class="studio-block__label">Listen to</div>
+      <button type="button" class="studio-range-item" data-range="all">Whole document</button>
+      <form class="studio-page-range" id="page-range-form">
+        <label>Pages <input type="number" min="1" id="range-from" inputmode="numeric"></label>
+        <label>to <input type="number" min="1" id="range-to" inputmode="numeric"></label>
+        <button type="submit" class="studio-btn studio-btn--small">Go</button>
+      </form>
+      <div class="studio-block__label" id="studio-section-label">{{ project.section_label|capitalize }}</div>
+      <ul class="studio-sections" id="studio-sections"></ul>
+    </div>
+
+    <details class="studio-block studio-voice">
       <summary>Voice</summary>
       <label>Engine
         <select id="voice-provider">
@@ -37,25 +43,25 @@
       <label>Voice
         <select id="voice-name" data-voices='{{ options.voices|tojson }}'></select>
       </label>
-      <label>Speed <span id="voice-speed-value">1.0×</span>
+      <label>Speed <span id="voice-speed-value">1.00×</span>
         <input type="range" id="voice-speed" min="0.5" max="2" step="0.05" value="1">
       </label>
       <label class="studio-check"><input type="checkbox" id="voice-gpu"> Use GPU (off = CPU only)</label>
-      <p class="studio-muted studio-small">Changing the voice marks existing audio as out of date.</p>
+      <p class="studio-muted studio-small">Changing the voice marks existing recordings as out of date.</p>
     </details>
+    <div class="studio-resizer studio-resizer--x" data-resize="sidebar" title="Drag to resize"></div>
   </aside>
 
   <section class="studio-main">
-    <div class="studio-toolbar card">
-      <button type="button" class="studio-btn studio-btn--primary" data-action="generate">Generate audio</button>
-      <button type="button" class="studio-btn" data-action="regenerate-all" title="Re-record every selected paragraph, even unchanged ones">Re-record all</button>
-      <span class="studio-status" id="studio-status" aria-live="polite"></span>
+    <div class="studio-toolbar">
+      <button type="button" class="studio-btn studio-btn--primary" data-action="generate" title="Record paragraphs in this range that are new or changed">Record changes</button>
+      <button type="button" class="studio-btn" data-action="regenerate-all" title="Re-record every paragraph in this range">Re-record all</button>
       <details class="studio-export" id="studio-export">
         <summary class="studio-btn">Export</summary>
-        <div class="studio-export__panel card">
+        <div class="studio-export__panel">
           <label>Include
             <select id="export-scope">
-              <option value="selected">Selected {{ project.section_label }}</option>
+              <option value="range">What you're listening to</option>
               <option value="all">Whole document</option>
             </select>
           </label>
@@ -77,18 +83,37 @@
         </div>
       </details>
       <button type="button" class="studio-btn" data-action="toggle-assistant" id="studio-assistant-toggle" aria-expanded="false">✦ Assistant</button>
+      <span class="studio-status" id="studio-status" aria-live="polite"></span>
       <span class="studio-toolbar__spacer"></span>
-      <label class="studio-check" title="Scroll the document to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
+      <label class="studio-check" title="Scroll the text to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
       <span class="studio-save" id="studio-save" aria-live="polite"></span>
     </div>
 
-    <div class="studio-editor card" id="studio-editor" spellcheck="true">
-      <p class="studio-muted">Loading…</p>
+    <div class="studio-panes" id="studio-panes">
+      <div class="studio-panes__head">
+        <div class="studio-pager">
+          <button type="button" class="studio-btn studio-btn--icon studio-btn--small" data-action="prev-page" title="Previous page">‹</button>
+          <label class="studio-pager__label">Page <input type="number" min="1" id="page-input" inputmode="numeric"> of <span id="page-total">1</span></label>
+          <button type="button" class="studio-btn studio-btn--icon studio-btn--small" data-action="next-page" title="Next page">›</button>
+        </div>
+        <span class="studio-range-label studio-muted" id="range-label"></span>
+        <div class="studio-legend studio-small">
+          <span class="studio-legend__item"><i class="studio-legend__swatch studio-legend__swatch--removed"></i>Removed</span>
+          <span class="studio-legend__item"><i class="studio-legend__swatch studio-legend__swatch--added"></i>Added</span>
+        </div>
+      </div>
+      <div class="studio-columns" id="studio-columns">
+        <div class="studio-columns__title">Recording <span class="studio-muted studio-small">what you hear</span></div>
+        <div class="studio-columns__divider" data-resize="split" title="Drag to resize the panes"></div>
+        <div class="studio-columns__title">Your edits <span class="studio-muted studio-small">type here</span></div>
+      </div>
+      <div class="studio-doc" id="studio-doc" spellcheck="true">
+        <p class="studio-muted studio-doc__empty">Loading…</p>
+      </div>
     </div>
-    <p class="studio-muted studio-small studio-hint">Tip: while audio plays, click any word to jump there. Alt+click jumps even when paused. Paragraphs with an amber edge have changed since their audio was made; press Generate audio to update just those.</p>
   </section>
 
-  <aside class="studio-assistant card" id="studio-assistant" hidden>
+  <aside class="studio-assistant" id="studio-assistant" hidden>
     <div class="studio-assistant__head">
       <h2>Assistant</h2>
       <button type="button" class="studio-link" data-action="toggle-assistant" aria-label="Close assistant">✕</button>
@@ -97,28 +122,29 @@
     <fieldset class="studio-assistant__scope">
       <legend class="studio-muted studio-small">Work on</legend>
       <label class="studio-check"><input type="radio" name="assistant-scope" value="selection" checked> Paragraphs I've selected or clicked in</label>
-      <label class="studio-check"><input type="radio" name="assistant-scope" value="sections"> All selected {{ project.section_label }}</label>
+      <label class="studio-check"><input type="radio" name="assistant-scope" value="range"> Everything I'm listening to</label>
     </fieldset>
     <textarea id="assistant-instruction" rows="4" placeholder="For example: tighten the prose, fix the dialogue punctuation, or spell out numbers so they read aloud well."></textarea>
     <div class="studio-assistant__actions">
       <button type="button" class="studio-btn studio-btn--primary" data-action="assistant-ask">Suggest edits</button>
-      <label class="studio-check studio-small"><input type="checkbox" id="assistant-autogen" checked> Re-record accepted paragraphs</label>
+      <label class="studio-check studio-small"><input type="checkbox" id="assistant-autogen" checked> Record accepted edits</label>
     </div>
     <p class="studio-small" id="assistant-status" aria-live="polite"></p>
     <div class="studio-assistant__results" id="assistant-results"></div>
   </aside>
 
-  <footer class="studio-player card" id="studio-player">
+  <footer class="studio-player" id="studio-player">
+    <div class="studio-resizer studio-resizer--y" data-resize="player" title="Drag to resize"></div>
     <div class="studio-player__controls">
       <button type="button" class="studio-btn studio-btn--icon" data-action="back" title="Back 5 seconds (Ctrl+Alt+←)">⟲ 5</button>
       <button type="button" class="studio-btn studio-btn--icon studio-btn--primary" data-action="play" title="Play / pause (Ctrl+Space)" id="studio-play">▶</button>
       <button type="button" class="studio-btn studio-btn--icon" data-action="forward" title="Forward 5 seconds (Ctrl+Alt+→)">5 ⟳</button>
-      <button type="button" class="studio-btn" data-action="play-cursor" title="Play from the text cursor">Play from cursor</button>
+      <span class="studio-player__now studio-muted" id="studio-now"></span>
       <span class="studio-time"><span id="studio-time-current">0:00</span> / <span id="studio-time-total">0:00</span></span>
     </div>
     <div class="studio-wave" id="studio-wave" tabindex="0" aria-label="Audio timeline">
       <canvas id="studio-wave-canvas"></canvas>
-      <div class="studio-wave__empty" id="studio-wave-empty">No audio yet for the selected {{ project.section_label }}. Press “Generate audio”.</div>
+      <div class="studio-wave__empty" id="studio-wave-empty">Nothing recorded here yet. Press “Record changes”.</div>
     </div>
     <audio id="studio-audio" preload="auto"></audio>
   </footer>

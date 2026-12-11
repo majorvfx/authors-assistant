@@ -112,6 +112,7 @@ class StudioStore:
         )
         if not project.sections:
             project.sections = [Section.create(project.title, "")]
+        project.assign_pages()
         directory = self.project_dir(project.id)
         directory.mkdir(parents=True, exist_ok=True)
         if source_path is not None and Path(source_path).exists():
@@ -178,6 +179,8 @@ class StudioStore:
 
     def list_projects(self) -> List[Dict[str, Any]]:
         summaries: List[Dict[str, Any]] = []
+        if not self.root.is_dir():
+            return summaries
         for child in sorted(self.root.iterdir()):
             if not (child / "project.json").exists():
                 continue
@@ -206,6 +209,7 @@ class StudioStore:
             "source_filename": project.source_filename,
             "section_label": project.section_label,
             "sections": len(project.sections),
+            "pages": project.page_count,
             "paragraphs": sum(counts.values()),
             "audio": counts,
             "created_at": project.created_at,
@@ -243,7 +247,13 @@ class StudioStore:
                 result.append(paragraph)
                 changed.append(paragraph.id)
             for text in news[paired:]:
-                paragraph = Paragraph.create(text)
+                if result:
+                    page = result[-1].page
+                elif old:
+                    page = old[0].page
+                else:
+                    page = 1
+                paragraph = Paragraph.create(text, page=page)
                 result.append(paragraph)
                 added.append(paragraph.id)
             removed.extend(olds[paired:])
@@ -292,6 +302,7 @@ class StudioStore:
             self._remove_audio_file(project, paragraph)
         paragraph.audio_file = filename
         paragraph.audio_key = key
+        paragraph.audio_text = paragraph.text
         paragraph.duration = round(len(samples) / float(sample_rate), 4) if sample_rate else 0.0
         paragraph.words = list(words)
         paragraph.timing_exact = exact
@@ -311,6 +322,7 @@ class StudioStore:
         project: StudioProject,
         section_ids: Optional[Iterable[str]] = None,
         gap: float = DEFAULT_PARAGRAPH_GAP,
+        pages: Optional[tuple] = None,
     ) -> Dict[str, Any]:
         """Lay the paragraphs that have audio end to end.
 
@@ -319,12 +331,14 @@ class StudioStore:
         """
         entries: List[Dict[str, Any]] = []
         cursor = 0.0
-        for section, paragraph in project.iter_paragraphs(section_ids):
+        for section, paragraph in project.iter_paragraphs(section_ids, pages):
             status = paragraph.status(project.voice)
             entry: Dict[str, Any] = {
                 "section_id": section.id,
                 "paragraph_id": paragraph.id,
+                "page": paragraph.page,
                 "status": status,
+                "recorded_text": paragraph.audio_text if paragraph.audio_file else None,
                 "start": None,
                 "end": None,
                 "duration": paragraph.duration,
@@ -356,6 +370,7 @@ class StudioStore:
         project: StudioProject,
         section_ids: Optional[Iterable[str]] = None,
         gap: float = DEFAULT_PARAGRAPH_GAP,
+        pages: Optional[tuple] = None,
     ) -> Optional[Path]:
         """Join paragraph clips exactly as ``timeline()`` lays them out.
 
@@ -363,7 +378,7 @@ class StudioStore:
         after audio changes. Returns None when nothing has audio yet.
         """
         clips: List[Path] = []
-        for _section, paragraph in project.iter_paragraphs(section_ids):
+        for _section, paragraph in project.iter_paragraphs(section_ids, pages):
             path = self.audio_path(project, paragraph)
             if path is not None and path.exists():
                 clips.append(path)

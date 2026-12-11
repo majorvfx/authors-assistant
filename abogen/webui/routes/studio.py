@@ -71,9 +71,40 @@ def _section_ids_arg() -> Optional[List[str]]:
     return [part for part in raw.split(",") if part]
 
 
+def _pages_value(raw: Any) -> Optional[tuple]:
+    """Parse "3-7", "5", or [3, 7] into an inclusive (first, last) range."""
+    if raw is None or raw == "":
+        return None
+    try:
+        if isinstance(raw, (list, tuple)):
+            first, last = int(raw[0]), int(raw[-1])
+        else:
+            text = str(raw).strip()
+            if "-" in text:
+                a, b = text.split("-", 1)
+                first, last = int(a), int(b)
+            else:
+                first = last = int(text)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if first > last:
+        first, last = last, first
+    return (max(1, first), max(1, last))
+
+
+def _pages_arg() -> Optional[tuple]:
+    return _pages_value(request.args.get("pages"))
+
+
 def _paragraph_payload(project: StudioProject, section: Section) -> List[Dict[str, Any]]:
     return [
-        {"id": p.id, "text": p.text, "status": p.status(project.voice)}
+        {
+            "id": p.id,
+            "text": p.text,
+            "status": p.status(project.voice),
+            "page": p.page,
+            "recorded_text": p.audio_text if p.audio_file else None,
+        }
         for p in section.paragraphs
     ]
 
@@ -84,6 +115,8 @@ def _project_payload(project: StudioProject) -> Dict[str, Any]:
         "title": project.title,
         "source_filename": project.source_filename,
         "section_label": project.section_label,
+        "page_count": project.page_count,
+        "page_source": project.page_source,
         "voice": {
             "tts_provider": project.voice.tts_provider,
             "language": project.voice.language,
@@ -271,6 +304,7 @@ def api_generate(project_id: str):
         section_ids=section_ids if isinstance(section_ids, list) else None,
         paragraph_ids=paragraph_ids if isinstance(paragraph_ids, list) else None,
         only_needed=bool(payload.get("only_needed", True)),
+        pages=_pages_value(payload.get("pages")),
     )
     return jsonify(job.to_dict()), 202
 
@@ -304,13 +338,13 @@ def api_cancel_job(project_id: str, job_id: str):
 @studio_bp.get("/api/projects/<project_id>/timeline")
 def api_timeline(project_id: str):
     project = _load_or_404(project_id)
-    return jsonify(get_store().timeline(project, _section_ids_arg()))
+    return jsonify(get_store().timeline(project, _section_ids_arg(), pages=_pages_arg()))
 
 
 @studio_bp.get("/api/projects/<project_id>/mix.wav")
 def api_mix(project_id: str):
     project = _load_or_404(project_id)
-    path = get_store().render_mix(project, _section_ids_arg())
+    path = get_store().render_mix(project, _section_ids_arg(), pages=_pages_arg())
     if path is None:
         return jsonify({"error": "No audio has been generated yet"}), 404
     response = send_file(path, mimetype="audio/wav", conditional=True)
@@ -322,7 +356,7 @@ def api_mix(project_id: str):
 def api_peaks(project_id: str):
     project = _load_or_404(project_id)
     store = get_store()
-    path = store.render_mix(project, _section_ids_arg())
+    path = store.render_mix(project, _section_ids_arg(), pages=_pages_arg())
     if path is None:
         return jsonify({"duration": 0.0, "peaks": []})
     return jsonify(store.peaks(path))
@@ -350,7 +384,7 @@ def api_export_audio(project_id: str):
     if fmt not in AUDIO_FORMATS:
         return jsonify({"error": f"Unsupported audio format: {fmt}"}), 400
     try:
-        path = export_audio(get_store(), project, fmt, _section_ids_arg())
+        path = export_audio(get_store(), project, fmt, _section_ids_arg(), pages=_pages_arg())
     except ExportError as exc:
         return jsonify({"error": str(exc)}), 409
     return send_file(
@@ -372,7 +406,7 @@ def api_export_document(project_id: str):
     if fmt not in DOCUMENT_FORMATS:
         return jsonify({"error": f"Unsupported document format: {fmt}"}), 400
     try:
-        data = export_document(project, fmt, _section_ids_arg())
+        data = export_document(project, fmt, _section_ids_arg(), pages=_pages_arg())
     except ExportError as exc:
         return jsonify({"error": str(exc)}), 400
     return send_file(
@@ -438,9 +472,10 @@ def api_assistant(project_id: str):
     section_ids = payload.get("section_ids")
     wanted = set(paragraph_ids) if isinstance(paragraph_ids, list) and paragraph_ids else None
     sections = section_ids if isinstance(section_ids, list) and section_ids else None
+    pages = None if wanted else _pages_value(payload.get("pages"))
     paragraphs = [
         {"id": p.id, "text": p.text}
-        for _section, p in project.iter_paragraphs(None if wanted else sections)
+        for _section, p in project.iter_paragraphs(None if wanted else sections, pages)
         if wanted is None or p.id in wanted
     ]
     try:

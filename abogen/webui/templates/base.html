@@ -3,36 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}abogen{% endblock %}</title>
+  <title>{% block title %}Author's Assistant{% endblock %}</title>
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("aa-theme"); } catch (e) {}
+      var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <link rel="icon" href="{{ url_for('static', filename='logo.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.3"></script>
   <script src="https://unpkg.com/hyperscript.org@0.9.12"></script>
 </head>
 <body>
   <header class="top-bar">
-    <div class="brand">
-      <span class="brand__mark">🔊</span>
-      <span class="brand__name">abogen</span>
-  <span class="brand__tagline">Verba audiuntur</span>
-    </div>
+    <a class="brand" href="{{ url_for('studio.studio_index') }}">
+      {% include "partials/logo.svg" %}
+      <span class="brand__name">Author's Assistant</span>
+    </a>
     <nav class="top-actions">
       {% set endpoint = request.endpoint or '' %}
-    <a href="{{ url_for('main.index') }}" class="btn{% if endpoint == 'main.index' %} is-active{% endif %}">Dashboard</a>
-    <a href="{{ url_for('studio.studio_index') }}" class="btn{% if endpoint.startswith('studio.') %} is-active{% endif %}">Editor</a>
-    <a href="{{ url_for('voices.voice_profiles') }}" class="btn{% if endpoint == 'voices.voice_profiles' %} is-active{% endif %}">Speaker Studio</a>
-    <a href="{{ url_for('entities.entities_page') }}" class="btn{% if endpoint == 'entities.entities_page' %} is-active{% endif %}">TTS Overrides</a>
-    <a href="{{ url_for('books.find_books_page') }}" class="btn{% if endpoint == 'books.find_books_page' %} is-active{% endif %}">Find Books</a>
-  <a href="{{ url_for('jobs.queue_page') }}" class="btn{% if endpoint in ['jobs.queue_page', 'jobs.job_detail'] %} is-active{% endif %}">Queue</a>
-    <a href="{{ url_for('settings.settings_page') }}" class="btn{% if endpoint == 'settings.settings_page' %} is-active{% endif %}">Settings</a>
+      <a href="{{ url_for('studio.studio_index') }}" class="btn{% if endpoint.startswith('studio.') %} is-active{% endif %}">Editor</a>
+      <a href="{{ url_for('main.index') }}" class="btn{% if endpoint == 'main.index' %} is-active{% endif %}" title="Turn a whole book into an audiobook in one go">Audiobook Builder</a>
+      <a href="{{ url_for('voices.voice_profiles') }}" class="btn{% if endpoint == 'voices.voice_profiles' %} is-active{% endif %}">Speaker Studio</a>
+      <a href="{{ url_for('entities.entities_page') }}" class="btn{% if endpoint == 'entities.entities_page' %} is-active{% endif %}">TTS Overrides</a>
+      <a href="{{ url_for('books.find_books_page') }}" class="btn{% if endpoint == 'books.find_books_page' %} is-active{% endif %}">Find Books</a>
+      <a href="{{ url_for('jobs.queue_page') }}" class="btn{% if endpoint in ['jobs.queue_page', 'jobs.job_detail'] %} is-active{% endif %}">Queue</a>
+      <a href="{{ url_for('settings.settings_page') }}" class="btn{% if endpoint == 'settings.settings_page' %} is-active{% endif %}">Settings</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch between light and dark mode" title="Light / dark mode">
+      <svg class="theme-toggle__sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+      <svg class="theme-toggle__moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>
+    </button>
     </nav>
   </header>
   <main class="main">
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">
-    <span>Need help?</span>
-    <a href="https://github.com/denizsafak/abogen" target="_blank" rel="noopener">Read the docs</a>
+    <span>Author's Assistant</span>
+    <span aria-hidden="true">·</span>
+    <span>Powered by <a href="https://github.com/denizsafak/abogen" target="_blank" rel="noopener">Abogen</a></span>
   </footer>
+  <script>
+    document.getElementById("theme-toggle").addEventListener("click", function () {
+      var root = document.documentElement;
+      var next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("aa-theme", next); } catch (e) {}
+      window.dispatchEvent(new CustomEvent("themechange", { detail: next }));
+    });
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

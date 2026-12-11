@@ -204,6 +204,7 @@ class StudioGenerator:
         section_ids: Optional[Sequence[str]] = None,
         paragraph_ids: Optional[Sequence[str]] = None,
         only_needed: bool = True,
+        pages: Optional[Tuple[int, int]] = None,
     ) -> GenerationJob:
         """Queue generation for paragraphs.
 
@@ -213,7 +214,7 @@ class StudioGenerator:
         project = self.store.load(project_id)
         wanted = set(paragraph_ids) if paragraph_ids is not None else None
         ids: List[str] = []
-        for _section, paragraph in project.iter_paragraphs(section_ids):
+        for _section, paragraph in project.iter_paragraphs(section_ids, pages):
             if wanted is not None and paragraph.id not in wanted:
                 continue
             if only_needed and paragraph.status(project.voice) == STATUS_READY:
