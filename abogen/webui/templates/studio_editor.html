@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ project.title }} · Editor{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='studio.css') }}">
+<div class="studio" id="studio"
+     data-project-id="{{ project.id }}"
+     data-api-base="{{ url_for('studio.api_get_project', project_id=project.id) }}">
+  <aside class="studio-sidebar card">
+    <div class="studio-sidebar__head">
+      <a class="studio-link" href="{{ url_for('studio.studio_index') }}">‹ All documents</a>
+      <h1 class="studio-title" id="studio-title">{{ project.title }}</h1>
+    </div>
+    <div class="studio-sidebar__label">
+      <span id="studio-section-label">{{ project.section_label|capitalize }}</span>
+      <span class="studio-sidebar__select">
+        <button type="button" class="studio-link" data-action="select-all">All</button> ·
+        <button type="button" class="studio-link" data-action="select-none">None</button>
+      </span>
+    </div>
+    <ul class="studio-sections" id="studio-sections"></ul>
+
+    <details class="studio-voice" open>
+      <summary>Voice</summary>
+      <label>Engine
+        <select id="voice-provider">
+          <option value="kokoro">Kokoro</option>
+          <option value="supertonic">Supertonic</option>
+        </select>
+      </label>
+      <label>Language
+        <select id="voice-language">
+          {% for code, label in options.languages.items() %}
+          <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Voice
+        <select id="voice-name" data-voices='{{ options.voices|tojson }}'></select>
+      </label>
+      <label>Speed <span id="voice-speed-value">1.0×</span>
+        <input type="range" id="voice-speed" min="0.5" max="2" step="0.05" value="1">
+      </label>
+      <label class="studio-check"><input type="checkbox" id="voice-gpu"> Use GPU (off = CPU only)</label>
+      <p class="studio-muted studio-small">Changing the voice marks existing audio as out of date.</p>
+    </details>
+  </aside>
+
+  <section class="studio-main">
+    <div class="studio-toolbar card">
+      <button type="button" class="studio-btn studio-btn--primary" data-action="generate">Generate audio</button>
+      <button type="button" class="studio-btn" data-action="regenerate-all" title="Re-record every selected paragraph, even unchanged ones">Re-record all</button>
+      <span class="studio-status" id="studio-status" aria-live="polite"></span>
+      <span class="studio-toolbar__spacer"></span>
+      <label class="studio-check" title="Scroll the document to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
+      <span class="studio-save" id="studio-save" aria-live="polite"></span>
+    </div>
+
+    <div class="studio-editor card" id="studio-editor" spellcheck="true">
+      <p class="studio-muted">Loading…</p>
+    </div>
+    <p class="studio-muted studio-small studio-hint">Tip: while audio plays, click any word to jump there. Alt+click jumps even when paused. Paragraphs with an amber edge have changed since their audio was made; press Generate audio to update just those.</p>
+  </section>
+
+  <footer class="studio-player card" id="studio-player">
+    <div class="studio-player__controls">
+      <button type="button" class="studio-btn studio-btn--icon" data-action="back" title="Back 5 seconds (Ctrl+Alt+←)">⟲ 5</button>
+      <button type="button" class="studio-btn studio-btn--icon studio-btn--primary" data-action="play" title="Play / pause (Ctrl+Space)" id="studio-play">▶</button>
+      <button type="button" class="studio-btn studio-btn--icon" data-action="forward" title="Forward 5 seconds (Ctrl+Alt+→)">5 ⟳</button>
+      <button type="button" class="studio-btn" data-action="play-cursor" title="Play from the text cursor">Play from cursor</button>
+      <span class="studio-time"><span id="studio-time-current">0:00</span> / <span id="studio-time-total">0:00</span></span>
+    </div>
+    <div class="studio-wave" id="studio-wave" tabindex="0" aria-label="Audio timeline">
+      <canvas id="studio-wave-canvas"></canvas>
+      <div class="studio-wave__empty" id="studio-wave-empty">No audio yet for the selected {{ project.section_label }}. Press “Generate audio”.</div>
+    </div>
+    <audio id="studio-audio" preload="auto"></audio>
+  </footer>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='studio.js') }}"></script>
+{% endblock %}

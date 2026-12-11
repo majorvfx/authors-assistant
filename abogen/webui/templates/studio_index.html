@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Editor · abogen{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='studio.css') }}">
+<section class="studio-home">
+  <div class="card studio-home__upload">
+    <h1>Listen, edit, regenerate</h1>
+    <p class="studio-muted">Upload a manuscript, pick the pages or chapters you want to hear, then edit the text while it plays. Only the paragraphs you change are re-recorded.</p>
+    {% if error %}<div class="notice notice--error">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ url_for('studio.studio_upload') }}" enctype="multipart/form-data" class="studio-upload">
+      <label class="studio-drop" for="studio-file">
+        <span class="studio-drop__title">Choose a document</span>
+        <span class="studio-muted">Word (.docx, .doc), PDF, EPUB, Markdown or plain text. For Google Docs use File › Download › Microsoft Word (.docx).</span>
+        <input id="studio-file" type="file" name="source_file" accept=".docx,.doc,.pdf,.epub,.md,.markdown,.txt" required>
+      </label>
+      <label class="studio-check"><input type="checkbox" name="use_gpu" checked> Use the GPU if there is one (turn off to use the CPU only)</label>
+      <button type="submit" class="studio-btn studio-btn--primary">Open in editor</button>
+    </form>
+  </div>
+
+  <div class="card studio-home__projects">
+    <h2>Your documents</h2>
+    {% if projects %}
+    <ul class="studio-project-list">
+      {% for p in projects %}
+      <li>
+        <a href="{{ url_for('studio.studio_editor', project_id=p.id) }}">
+          <strong>{{ p.title }}</strong>
+          <span class="studio-muted">{{ p.sections }} {{ p.section_label }} · {{ p.paragraphs }} paragraphs · {{ p.audio.ready }} with audio{% if p.audio.stale %} · {{ p.audio.stale }} changed{% endif %}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="studio-muted">Nothing here yet. Upload a document to start.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

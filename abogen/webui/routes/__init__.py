@@ -5,6 +5,7 @@ from abogen.webui.routes.voices import voices_bp
 from abogen.webui.routes.entities import entities_bp
 from abogen.webui.routes.books import books_bp
 from abogen.webui.routes.api import api_bp
+from abogen.webui.routes.studio import studio_bp
 
 __all__ = [
     "main_bp",
@@ -14,5 +15,6 @@ __all__ = [
     "entities_bp",
     "books_bp",
     "api_bp",
+    "studio_bp",
 ]
 

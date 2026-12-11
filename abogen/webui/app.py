@@ -129,6 +129,7 @@ def create_app(config: Optional[dict[str, Any]] = None) -> Flask:
             entities_bp,
             books_bp,
             api_bp,
+            studio_bp,
         )
 
         app.register_blueprint(main_bp)
@@ -138,6 +139,7 @@ def create_app(config: Optional[dict[str, Any]] = None) -> Flask:
         app.register_blueprint(entities_bp, url_prefix="/overrides")
         app.register_blueprint(books_bp, url_prefix="/find-books")
         app.register_blueprint(api_bp, url_prefix="/api")
+        app.register_blueprint(studio_bp, url_prefix="/editor")
 
     global _access_log_filter_attached
     if not _access_log_filter_attached:

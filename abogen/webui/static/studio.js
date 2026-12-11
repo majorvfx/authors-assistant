@@ -1,0 +1,757 @@
+// Editor: plain-text manuscript editor with a waveform timeline and
+// spoken-word highlighting. Talks to the /editor/api JSON endpoints.
+(() => {
+  "use strict";
+
+  const root = document.getElementById("studio");
+  if (!root) return;
+
+  const api = root.dataset.apiBase; // /editor/api/projects/<id>
+  const $ = (id) => document.getElementById(id);
+  const editorEl = $("studio-editor");
+  const sectionsEl = $("studio-sections");
+  const audio = $("studio-audio");
+  const canvas = $("studio-wave-canvas");
+  const waveEl = $("studio-wave");
+  const waveEmpty = $("studio-wave-empty");
+  const statusEl = $("studio-status");
+  const saveEl = $("studio-save");
+  const playBtn = $("studio-play");
+  const followBox = $("studio-follow");
+
+  const supportsHighlights = typeof CSS !== "undefined" && CSS.highlights && typeof Highlight !== "undefined";
+  const wordHighlight = supportsHighlights ? new Highlight() : null;
+  if (wordHighlight) CSS.highlights.set("studio-word", wordHighlight);
+
+  const state = {
+    project: null,
+    selected: new Set(),
+    timeline: { duration: 0, paragraphs: [] },
+    words: [], // flat list: {start, end, char_start, char_end, pid}
+    paragraphsById: new Map(), // pid -> timeline entry
+    peaks: [],
+    job: null,
+    pollTimer: null,
+    saveTimers: new Map(), // section id -> timeout
+    savingSections: new Set(),
+    activePid: null,
+    activeWord: -1,
+    lastUserScroll: 0,
+    mixVersion: 0,
+  };
+
+  // ------------------------------------------------------------------ utils
+  async function request(path, options = {}) {
+    const response = await fetch(api + path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    if (!response.ok) {
+      let message = response.statusText;
+      try {
+        const data = await response.json();
+        message = data.error || message;
+      } catch (_) {}
+      throw new Error(message);
+    }
+    return response.json();
+  }
+
+  const formatTime = (seconds) => {
+    if (!isFinite(seconds) || seconds < 0) seconds = 0;
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    const mm = h ? String(m).padStart(2, "0") : String(m);
+    return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
+  };
+
+  const setStatus = (text) => { statusEl.textContent = text || ""; };
+  const setSave = (text) => { saveEl.textContent = text || ""; };
+  const selectedIds = () => state.project.sections.filter((s) => state.selected.has(s.id)).map((s) => s.id);
+  const sectionsQuery = () => `sections=${encodeURIComponent(selectedIds().join(","))}`;
+
+  // --------------------------------------------------------------- sidebar
+  function renderSidebar() {
+    sectionsEl.innerHTML = "";
+    for (const section of state.project.sections) {
+      const counts = { ready: 0, stale: 0, missing: 0 };
+      section.paragraphs.forEach((p) => { counts[p.status] += 1; });
+      const li = document.createElement("li");
+      li.className = "studio-section";
+      li.dataset.sectionId = section.id;
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = state.selected.has(section.id);
+      box.addEventListener("change", () => {
+        if (box.checked) state.selected.add(section.id); else state.selected.delete(section.id);
+        onSelectionChanged();
+      });
+      const name = document.createElement("span");
+      name.className = "studio-section__title";
+      name.textContent = section.title || "Untitled";
+      const badge = document.createElement("span");
+      badge.className = "studio-section__badge";
+      const total = section.paragraphs.length;
+      if (total && counts.ready === total) { badge.textContent = "✓"; badge.title = "All audio up to date"; badge.dataset.state = "ready"; }
+      else if (counts.stale) { badge.textContent = `${counts.stale} changed`; badge.dataset.state = "stale"; }
+      else if (counts.ready) { badge.textContent = `${counts.ready}/${total}`; badge.dataset.state = "partial"; }
+      else { badge.textContent = ""; }
+      label.append(box, name, badge);
+      li.append(label);
+      name.addEventListener("dblclick", (event) => {
+        event.preventDefault();
+        const target = editorEl.querySelector(`[data-section-id="${section.id}"]`);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      sectionsEl.append(li);
+    }
+  }
+
+  // ---------------------------------------------------------------- editor
+  function paragraphElement(paragraph) {
+    const p = document.createElement("p");
+    p.dataset.pid = paragraph.id;
+    p.dataset.status = paragraph.status;
+    p.textContent = paragraph.text;
+    return p;
+  }
+
+  function renderEditor() {
+    editorEl.innerHTML = "";
+    const ids = selectedIds();
+    if (!ids.length) {
+      const hint = document.createElement("p");
+      hint.className = "studio-muted";
+      hint.textContent = `Select one or more ${state.project.section_label} on the left.`;
+      editorEl.append(hint);
+      return;
+    }
+    for (const section of state.project.sections) {
+      if (!state.selected.has(section.id)) continue;
+      const wrap = document.createElement("article");
+      wrap.className = "studio-doc-section";
+      wrap.dataset.sectionId = section.id;
+      const heading = document.createElement("h2");
+      heading.className = "studio-doc-section__title";
+      heading.textContent = section.title || "Untitled";
+      // Chapters usually start with their own heading text; don't show it twice.
+      const firstText = section.paragraphs[0]?.text?.trim();
+      if (firstText && firstText === (section.title || "").trim()) heading.hidden = true;
+      const body = document.createElement("div");
+      body.className = "studio-doc-section__body";
+      body.contentEditable = "true";
+      body.dataset.sectionId = section.id;
+      if (!section.paragraphs.length) body.append(document.createElement("p"));
+      section.paragraphs.forEach((p) => body.append(paragraphElement(p)));
+      body.addEventListener("input", () => scheduleSave(section.id));
+      body.addEventListener("paste", onPaste);
+      body.addEventListener("keydown", onEditorKeydown);
+      wrap.append(heading, body);
+      editorEl.append(wrap);
+    }
+  }
+
+  function onPaste(event) {
+    event.preventDefault();
+    const text = (event.clipboardData || window.clipboardData).getData("text/plain");
+    // Blank lines in pasted text become separate paragraphs.
+    const parts = text.replace(/\r\n?/g, "\n").split(/\n\s*\n/);
+    parts.forEach((part, index) => {
+      if (index) document.execCommand("insertParagraph");
+      document.execCommand("insertText", false, part.replace(/\n/g, " "));
+    });
+  }
+
+  function onEditorKeydown(event) {
+    if (event.key === "Enter" && event.shiftKey) {
+      // Keep paragraphs as plain text: Shift+Enter behaves like Enter.
+      event.preventDefault();
+      document.execCommand("insertParagraph");
+    }
+  }
+
+  function readSectionText(body) {
+    const blocks = [];
+    body.childNodes.forEach((node) => {
+      const text = (node.nodeType === Node.TEXT_NODE ? node.textContent : node.innerText || node.textContent || "")
+        .replace(/ /g, " ")
+        .trim();
+      blocks.push({ node, text });
+    });
+    return blocks;
+  }
+
+  function scheduleSave(sectionId) {
+    setSave("Editing…");
+    clearTimeout(state.saveTimers.get(sectionId));
+    state.saveTimers.set(sectionId, setTimeout(() => saveSection(sectionId), 700));
+  }
+
+  async function saveSection(sectionId) {
+    const body = editorEl.querySelector(`.studio-doc-section__body[data-section-id="${sectionId}"]`);
+    if (!body) return;
+    if (state.savingSections.has(sectionId)) {
+      scheduleSave(sectionId);
+      return;
+    }
+    state.savingSections.add(sectionId);
+    const blocks = readSectionText(body);
+    const text = blocks.filter((b) => b.text).map((b) => b.text).join("\n\n");
+    setSave("Saving…");
+    try {
+      const result = await request(`/sections/${sectionId}`, {
+        method: "PUT",
+        body: JSON.stringify({ text }),
+      });
+      const section = state.project.sections.find((s) => s.id === sectionId);
+      section.paragraphs = result.paragraphs;
+      applyParagraphIds(body, result.paragraphs);
+      renderSidebar();
+      drawWave();
+      setSave("Saved");
+    } catch (error) {
+      setSave(`Not saved: ${error.message}`);
+    } finally {
+      state.savingSections.delete(sectionId);
+    }
+  }
+
+  // Line the saved paragraphs up with the editor's blocks without
+  // re-rendering, so the cursor stays where it is.
+  function applyParagraphIds(body, paragraphs) {
+    const blocks = readSectionText(body).filter((b) => b.text);
+    const textNodes = blocks.some((b) => b.node.nodeType !== Node.ELEMENT_NODE);
+    if (blocks.length !== paragraphs.length || textNodes) {
+      const caret = saveCaret(body);
+      body.innerHTML = "";
+      paragraphs.forEach((p) => body.append(paragraphElement(p)));
+      restoreCaret(body, caret);
+      return;
+    }
+    blocks.forEach((block, index) => {
+      block.node.dataset.pid = paragraphs[index].id;
+      block.node.dataset.status = paragraphs[index].status;
+    });
+  }
+
+  function saveCaret(body) {
+    const selection = window.getSelection();
+    if (!selection.rangeCount || !body.contains(selection.anchorNode)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(body);
+    range.setEnd(selection.anchorNode, selection.anchorOffset);
+    return range.toString().length;
+  }
+
+  function restoreCaret(body, offset) {
+    if (offset == null) return;
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let node;
+    while ((node = walker.nextNode())) {
+      if (remaining <= node.length) {
+        const range = document.createRange();
+        range.setStart(node, remaining);
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      remaining -= node.length;
+    }
+  }
+
+  // ------------------------------------------------------ text <-> timeline
+  function textPosition(el, offset) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let remaining = offset;
+    let node;
+    let last = null;
+    while ((node = walker.nextNode())) {
+      last = node;
+      if (remaining <= node.length) return { node, offset: remaining };
+      remaining -= node.length;
+    }
+    return last ? { node: last, offset: last.length } : null;
+  }
+
+  function offsetInElement(el, node, offset) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  }
+
+  function paragraphEl(pid) {
+    return editorEl.querySelector(`p[data-pid="${pid}"]`);
+  }
+
+  function wordIndexAt(time) {
+    const words = state.words;
+    let lo = 0;
+    let hi = words.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (words[mid].start <= time) { found = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return found;
+  }
+
+  function paragraphAt(time) {
+    for (const entry of state.timeline.paragraphs) {
+      if (entry.start != null && time >= entry.start && time <= entry.end + state.timeline.gap) return entry;
+    }
+    return null;
+  }
+
+  function highlightAt(time) {
+    const entry = paragraphAt(time);
+    const pid = entry ? entry.paragraph_id : null;
+    if (pid !== state.activePid) {
+      if (state.activePid) paragraphEl(state.activePid)?.classList.remove("is-speaking");
+      if (pid) paragraphEl(pid)?.classList.add("is-speaking");
+      state.activePid = pid;
+    }
+    const index = wordIndexAt(time);
+    if (index === state.activeWord) return;
+    state.activeWord = index;
+    if (wordHighlight) wordHighlight.clear();
+    if (index < 0) return;
+    const word = state.words[index];
+    if (word.pid !== pid || word.char_start < 0 || time > word.end + 0.6) return;
+    const el = paragraphEl(word.pid);
+    if (!el || el.dataset.status === "stale") return; // text changed; offsets may be wrong
+    const start = textPosition(el, word.char_start);
+    const end = textPosition(el, word.char_end);
+    if (!start || !end) return;
+    const range = document.createRange();
+    try {
+      range.setStart(start.node, start.offset);
+      range.setEnd(end.node, end.offset);
+    } catch (_) {
+      return;
+    }
+    if (wordHighlight) wordHighlight.add(range);
+    if (followBox.checked && Date.now() - state.lastUserScroll > 2500) {
+      const rect = range.getBoundingClientRect();
+      const box = editorEl.getBoundingClientRect();
+      if (rect.top < box.top + 40 || rect.bottom > box.bottom - 40) {
+        editorEl.scrollTo({ top: editorEl.scrollTop + rect.top - box.top - box.height / 3, behavior: "smooth" });
+      }
+    }
+  }
+
+  function timeForTextPosition(el, offset) {
+    const pid = el.dataset.pid;
+    const entry = state.paragraphsById.get(pid);
+    if (!entry || entry.start == null) return null;
+    let best = null;
+    for (const word of entry.words) {
+      if (word.char_start < 0) continue;
+      if (word.char_start <= offset) best = word; else break;
+    }
+    return best ? best.start : entry.start;
+  }
+
+  function caretFromPoint(x, y) {
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
+    }
+    if (document.caretRangeFromPoint) {
+      const range = document.caretRangeFromPoint(x, y);
+      return range ? { node: range.startContainer, offset: range.startOffset } : null;
+    }
+    return null;
+  }
+
+  editorEl.addEventListener("click", (event) => {
+    if (!(event.altKey || !audio.paused)) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    const pos = caretFromPoint(event.clientX, event.clientY);
+    if (!pos) return;
+    const el = (pos.node.nodeType === Node.ELEMENT_NODE ? pos.node : pos.node.parentElement)?.closest("p[data-pid]");
+    if (!el) return;
+    const time = timeForTextPosition(el, offsetInElement(el, pos.node, pos.offset));
+    if (time == null) {
+      setStatus("That paragraph has no audio yet.");
+      return;
+    }
+    seek(time);
+    if (event.altKey && audio.paused) play();
+  });
+
+  editorEl.addEventListener("wheel", () => { state.lastUserScroll = Date.now(); }, { passive: true });
+
+  function playFromCursor() {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return;
+    const node = selection.anchorNode;
+    const el = (node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement))?.closest("p[data-pid]");
+    if (!el) { setStatus("Click in the text first."); return; }
+    const time = timeForTextPosition(el, offsetInElement(el, node, selection.anchorOffset));
+    if (time == null) { setStatus("That paragraph has no audio yet."); return; }
+    seek(time);
+    play();
+  }
+
+  // --------------------------------------------------------------- player
+  function play() {
+    if (!audio.src) return;
+    audio.play().catch(() => {});
+  }
+
+  function seek(time) {
+    const duration = state.timeline.duration || audio.duration || 0;
+    audio.currentTime = Math.max(0, Math.min(time, duration));
+    state.activeWord = -2;
+    highlightAt(audio.currentTime);
+    drawWave();
+    $("studio-time-current").textContent = formatTime(audio.currentTime);
+  }
+
+  function tick() {
+    if (!audio.paused) {
+      highlightAt(audio.currentTime);
+      drawWave();
+      $("studio-time-current").textContent = formatTime(audio.currentTime);
+      requestAnimationFrame(tick);
+    }
+  }
+
+  audio.addEventListener("play", () => { playBtn.textContent = "❚❚"; requestAnimationFrame(tick); });
+  audio.addEventListener("pause", () => { playBtn.textContent = "▶"; drawWave(); });
+  audio.addEventListener("ended", () => { playBtn.textContent = "▶"; });
+  audio.addEventListener("seeked", () => { highlightAt(audio.currentTime); drawWave(); });
+
+  async function loadAudio({ keepPosition = true } = {}) {
+    const position = keepPosition ? audio.currentTime || 0 : 0;
+    const wasPlaying = !audio.paused;
+    const ids = selectedIds();
+    if (!ids.length) {
+      state.timeline = { duration: 0, gap: 0, paragraphs: [] };
+      state.words = [];
+      state.peaks = [];
+      audio.removeAttribute("src");
+      audio.load();
+      updateWaveVisibility();
+      drawWave();
+      return;
+    }
+    const [timeline, peaks] = await Promise.all([
+      request(`/timeline?${sectionsQuery()}`),
+      request(`/peaks?${sectionsQuery()}`),
+    ]);
+    state.timeline = timeline;
+    state.paragraphsById = new Map(timeline.paragraphs.map((p) => [p.paragraph_id, p]));
+    state.words = [];
+    for (const entry of timeline.paragraphs) {
+      for (const word of entry.words) state.words.push({ ...word, pid: entry.paragraph_id });
+    }
+    state.peaks = peaks.peaks || [];
+    $("studio-time-total").textContent = formatTime(timeline.duration);
+    updateWaveVisibility();
+    if (timeline.duration > 0) {
+      state.mixVersion += 1;
+      audio.src = `${api}/mix.wav?${sectionsQuery()}&v=${Date.now()}`;
+      audio.addEventListener("loadedmetadata", () => {
+        audio.currentTime = Math.min(position, audio.duration || 0);
+        if (wasPlaying) play();
+      }, { once: true });
+    } else {
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    state.activeWord = -2;
+    drawWave();
+  }
+
+  function updateWaveVisibility() {
+    const empty = !(state.timeline.duration > 0);
+    waveEmpty.hidden = !empty;
+    canvas.style.visibility = empty ? "hidden" : "visible";
+  }
+
+  // ------------------------------------------------------------- waveform
+  function drawWave() {
+    const dpr = window.devicePixelRatio || 1;
+    const width = waveEl.clientWidth;
+    const height = waveEl.clientHeight;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const duration = state.timeline.duration;
+    if (!(duration > 0)) return;
+    const xFor = (t) => (t / duration) * width;
+
+    // Paragraph spans: amber for changed text, faint stripes between them.
+    for (const entry of state.timeline.paragraphs) {
+      if (entry.start == null) continue;
+      if (entry.status === "stale") {
+        ctx.fillStyle = "rgba(251, 191, 36, 0.16)";
+        ctx.fillRect(xFor(entry.start), 0, Math.max(1, xFor(entry.end) - xFor(entry.start)), height);
+      }
+      if (entry.paragraph_id === state.activePid) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
+        ctx.fillRect(xFor(entry.start), 0, Math.max(1, xFor(entry.end) - xFor(entry.start)), height);
+      }
+      ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.fillRect(xFor(entry.start), 0, 1, height);
+    }
+
+    const peaks = state.peaks;
+    const pairs = peaks.length / 2;
+    const mid = height / 2;
+    const played = xFor(audio.currentTime || 0);
+    if (pairs > 0) {
+      for (let x = 0; x < width; x += 1) {
+        const from = Math.floor((x / width) * pairs);
+        const to = Math.max(from + 1, Math.floor(((x + 1) / width) * pairs));
+        let lo = 0;
+        let hi = 0;
+        for (let i = from; i < to && i < pairs; i += 1) {
+          lo = Math.min(lo, peaks[i * 2]);
+          hi = Math.max(hi, peaks[i * 2 + 1]);
+        }
+        const top = mid - hi * mid * 0.95;
+        const bottom = mid - lo * mid * 0.95;
+        ctx.fillStyle = x <= played ? "#38bdf8" : "rgba(226, 232, 240, 0.55)";
+        ctx.fillRect(x, top, 1, Math.max(1, bottom - top));
+      }
+    }
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(Math.round(played), 0, 2, height);
+  }
+
+  function timeFromPointer(event) {
+    const rect = waveEl.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    return ratio * (state.timeline.duration || 0);
+  }
+
+  let dragging = false;
+  waveEl.addEventListener("pointerdown", (event) => {
+    if (!(state.timeline.duration > 0)) return;
+    dragging = true;
+    waveEl.setPointerCapture(event.pointerId);
+    state.lastUserScroll = 0; // follow the scrub in the document
+    seek(timeFromPointer(event));
+  });
+  waveEl.addEventListener("pointermove", (event) => {
+    if (dragging) seek(timeFromPointer(event));
+  });
+  waveEl.addEventListener("pointerup", () => { dragging = false; });
+  waveEl.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") { seek(audio.currentTime - 2); event.preventDefault(); }
+    if (event.key === "ArrowRight") { seek(audio.currentTime + 2); event.preventDefault(); }
+    if (event.key === " ") { audio.paused ? play() : audio.pause(); event.preventDefault(); }
+  });
+  window.addEventListener("resize", drawWave);
+
+  // ----------------------------------------------------------- generation
+  async function generate(onlyNeeded) {
+    const ids = selectedIds();
+    if (!ids.length) { setStatus(`Select ${state.project.section_label} first.`); return; }
+    await flushSaves();
+    try {
+      const job = await request("/generate", {
+        method: "POST",
+        body: JSON.stringify({ section_ids: ids, only_needed: onlyNeeded }),
+      });
+      if (job.total === 0) {
+        setStatus("All selected audio is up to date.");
+        return;
+      }
+      state.job = job;
+      showJob(job);
+      pollJob();
+    } catch (error) {
+      setStatus(`Could not start: ${error.message}`);
+    }
+  }
+
+  function showJob(job) {
+    if (job.status === "queued") setStatus(`Waiting to generate ${job.total} paragraphs…`);
+    else if (job.status === "running") setStatus(`Generating… ${job.done} of ${job.total} paragraphs`);
+    else if (job.status === "done") setStatus(`Done: ${job.done} paragraph${job.done === 1 ? "" : "s"} generated.`);
+    else if (job.status === "failed") setStatus(`Generation failed: ${job.error}`);
+    else if (job.status === "cancelled") setStatus("Generation cancelled.");
+  }
+
+  function pollJob() {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(async () => {
+      if (!state.job) return;
+      let job;
+      try {
+        job = await request(`/jobs/${state.job.id}`);
+      } catch (_) {
+        pollJob();
+        return;
+      }
+      const progressed = job.done !== state.job.done;
+      state.job = job;
+      showJob(job);
+      const finished = ["done", "failed", "cancelled"].includes(job.status);
+      if (finished || (progressed && audio.paused)) {
+        await refreshProject();
+        await loadAudio();
+      }
+      if (!finished) pollJob();
+    }, 1200);
+  }
+
+  async function flushSaves() {
+    const pending = [...state.saveTimers.entries()];
+    state.saveTimers.clear();
+    for (const [sectionId, timer] of pending) {
+      clearTimeout(timer);
+      await saveSection(sectionId);
+    }
+  }
+
+  // ----------------------------------------------------------------- voice
+  const voiceProvider = $("voice-provider");
+  const voiceLanguage = $("voice-language");
+  const voiceName = $("voice-name");
+  const voiceSpeed = $("voice-speed");
+  const voiceGpu = $("voice-gpu");
+  const voiceLists = JSON.parse(voiceName.dataset.voices || "{}");
+
+  function fillVoices(provider, selected) {
+    voiceName.innerHTML = "";
+    const voices = voiceLists[provider] || [];
+    const list = voices.length ? voices : [selected];
+    for (const name of list) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      voiceName.append(option);
+    }
+    if (selected && !list.includes(selected)) {
+      const option = document.createElement("option");
+      option.value = selected;
+      option.textContent = selected;
+      voiceName.prepend(option);
+    }
+    voiceName.value = selected || list[0];
+  }
+
+  function showVoice(voice) {
+    voiceProvider.value = voice.tts_provider;
+    voiceLanguage.value = voice.language;
+    fillVoices(voice.tts_provider, voice.voice);
+    voiceSpeed.value = voice.speed;
+    $("voice-speed-value").textContent = `${Number(voice.speed).toFixed(2)}×`;
+    voiceGpu.checked = !!voice.use_gpu;
+  }
+
+  async function saveVoice() {
+    try {
+      const project = await request("/voice", {
+        method: "PUT",
+        body: JSON.stringify({
+          tts_provider: voiceProvider.value,
+          language: voiceLanguage.value,
+          voice: voiceName.value,
+          speed: Number(voiceSpeed.value),
+          use_gpu: voiceGpu.checked,
+        }),
+      });
+      state.project = project;
+      renderSidebar();
+      updateStatuses();
+      await loadAudio();
+    } catch (error) {
+      setStatus(`Voice not saved: ${error.message}`);
+    }
+  }
+
+  voiceProvider.addEventListener("change", () => { fillVoices(voiceProvider.value, null); saveVoice(); });
+  voiceLanguage.addEventListener("change", saveVoice);
+  voiceName.addEventListener("change", saveVoice);
+  voiceSpeed.addEventListener("input", () => { $("voice-speed-value").textContent = `${Number(voiceSpeed.value).toFixed(2)}×`; });
+  voiceSpeed.addEventListener("change", saveVoice);
+  voiceGpu.addEventListener("change", saveVoice);
+
+  // --------------------------------------------------------------- project
+  function updateStatuses() {
+    for (const section of state.project.sections) {
+      for (const paragraph of section.paragraphs) {
+        const el = paragraphEl(paragraph.id);
+        if (el) el.dataset.status = paragraph.status;
+      }
+    }
+  }
+
+  async function refreshProject() {
+    state.project = await request("");
+    renderSidebar();
+    updateStatuses();
+  }
+
+  async function onSelectionChanged() {
+    await flushSaves();
+    renderSidebar();
+    renderEditor();
+    await loadAudio({ keepPosition: false });
+  }
+
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    const action = button.dataset.action;
+    if (action === "play") audio.paused ? play() : audio.pause();
+    else if (action === "back") seek(audio.currentTime - 5);
+    else if (action === "forward") seek(audio.currentTime + 5);
+    else if (action === "play-cursor") playFromCursor();
+    else if (action === "generate") generate(true);
+    else if (action === "regenerate-all") generate(false);
+    else if (action === "select-all") { state.project.sections.forEach((s) => state.selected.add(s.id)); onSelectionChanged(); }
+    else if (action === "select-none") { state.selected.clear(); onSelectionChanged(); }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.code === "Space") { event.preventDefault(); audio.paused ? play() : audio.pause(); }
+    else if (event.key === "ArrowLeft" && event.altKey) { event.preventDefault(); seek(audio.currentTime - 5); }
+    else if (event.key === "ArrowRight" && event.altKey) { event.preventDefault(); seek(audio.currentTime + 5); }
+  });
+
+  window.addEventListener("beforeunload", (event) => {
+    if (state.saveTimers.size || state.savingSections.size) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
+
+  async function init() {
+    document.execCommand("defaultParagraphSeparator", false, "p");
+    try {
+      state.project = await request("");
+    } catch (error) {
+      editorEl.textContent = `Could not load the document: ${error.message}`;
+      return;
+    }
+    if (state.project.sections.length) state.selected.add(state.project.sections[0].id);
+    showVoice(state.project.voice);
+    renderSidebar();
+    renderEditor();
+    await loadAudio({ keepPosition: false });
+    const running = (await request("/jobs")).jobs.find((j) => j.status === "running" || j.status === "queued");
+    if (running) { state.job = running; showJob(running); pollJob(); }
+  }
+
+  init();
+})();

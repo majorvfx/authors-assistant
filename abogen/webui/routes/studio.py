@@ -1,0 +1,341 @@
+"""Editor: upload a manuscript, edit it, listen with word highlighting."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+from werkzeug.utils import secure_filename
+
+from abogen.studio import StudioStore, VoiceSettings
+from abogen.studio.generator import StudioGenerator
+from abogen.studio.models import Section, StudioProject
+
+logger = logging.getLogger(__name__)
+
+studio_bp = Blueprint("studio", __name__)
+
+ALLOWED_SUFFIXES = {".txt", ".md", ".markdown", ".pdf", ".epub", ".docx", ".doc"}
+
+
+# ---------------------------------------------------------------------------
+# Services
+# ---------------------------------------------------------------------------
+
+
+def get_store() -> StudioStore:
+    store = current_app.extensions.get("studio_store")
+    if store is None:
+        root = current_app.config.get("STUDIO_ROOT")
+        store = StudioStore(Path(root) if root else None)
+        current_app.extensions["studio_store"] = store
+    return store
+
+
+def get_generator() -> StudioGenerator:
+    generator = current_app.extensions.get("studio_generator")
+    if generator is None:
+        factory = current_app.config.get("STUDIO_BACKEND_FACTORY")
+        if factory is None:
+            generator = StudioGenerator(get_store())
+        else:
+            generator = StudioGenerator(get_store(), backend_factory=factory)
+        current_app.extensions["studio_generator"] = generator
+    return generator
+
+
+def _load_or_404(project_id: str) -> StudioProject:
+    try:
+        return get_store().load(project_id)
+    except KeyError:
+        abort(404)
+
+
+def _section_ids_arg() -> Optional[List[str]]:
+    raw = request.args.get("sections", "").strip()
+    if not raw:
+        return None
+    return [part for part in raw.split(",") if part]
+
+
+def _paragraph_payload(project: StudioProject, section: Section) -> List[Dict[str, Any]]:
+    return [
+        {"id": p.id, "text": p.text, "status": p.status(project.voice)}
+        for p in section.paragraphs
+    ]
+
+
+def _project_payload(project: StudioProject) -> Dict[str, Any]:
+    return {
+        "id": project.id,
+        "title": project.title,
+        "source_filename": project.source_filename,
+        "section_label": project.section_label,
+        "voice": {
+            "tts_provider": project.voice.tts_provider,
+            "language": project.voice.language,
+            "voice": project.voice.voice,
+            "speed": project.voice.speed,
+            "use_gpu": project.voice.use_gpu,
+        },
+        "sections": [
+            {
+                "id": section.id,
+                "title": section.title,
+                "paragraphs": _paragraph_payload(project, section),
+            }
+            for section in project.sections
+        ],
+        "summary": get_store().summary(project),
+    }
+
+
+def _voice_options() -> Dict[str, Any]:
+    from abogen.constants import LANGUAGE_DESCRIPTIONS
+
+    voices: Dict[str, List[str]] = {}
+    for provider in ("kokoro", "supertonic"):
+        try:
+            from abogen.tts_plugin.utils import get_voices
+
+            voices[provider] = list(get_voices(provider))
+        except Exception:
+            logger.debug("Could not list voices for %s", provider, exc_info=True)
+            voices[provider] = []
+    return {
+        "languages": {lang.value: label for lang, label in LANGUAGE_DESCRIPTIONS.items()},
+        "voices": voices,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+
+
+@studio_bp.get("/")
+def studio_index():
+    return render_template(
+        "studio_index.html",
+        projects=get_store().list_projects(),
+        error=request.args.get("error"),
+    )
+
+
+@studio_bp.post("/upload")
+def studio_upload():
+    from abogen.domain.file_type import chapter_label, infer_file_type
+    from abogen.text_extractor import extract_from_path
+
+    file = request.files.get("source_file")
+    if not file or not file.filename:
+        return redirect(url_for("studio.studio_index", error="Choose a file to upload."))
+    filename = secure_filename(file.filename) or "upload.txt"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in ALLOWED_SUFFIXES:
+        return redirect(
+            url_for(
+                "studio.studio_index",
+                error=f"{suffix or 'That file type'} isn't supported. Use .docx, .doc, .pdf, .epub, .md or .txt.",
+            )
+        )
+    uploads = Path(current_app.config.get("UPLOAD_FOLDER", "uploads"))
+    uploads.mkdir(parents=True, exist_ok=True)
+    stored = uploads / f"{uuid.uuid4().hex}_{filename}"
+    file.save(stored)
+    try:
+        extraction = extract_from_path(stored)
+        label = chapter_label(infer_file_type(stored))
+        if suffix in {".docx", ".doc"}:
+            label = "pages" if all(c.title.startswith("Page ") for c in extraction.chapters) else "chapters"
+        voice = VoiceSettings(
+            language=request.form.get("language") or VoiceSettings().language,
+            voice=request.form.get("voice") or VoiceSettings().voice,
+            use_gpu=request.form.get("use_gpu", "on") == "on",
+        )
+        project = get_store().create_from_extraction(
+            extraction,
+            source_filename=filename,
+            section_label=label,
+            voice=voice,
+            source_path=stored,
+        )
+    except ValueError as exc:
+        return redirect(url_for("studio.studio_index", error=str(exc)))
+    except Exception as exc:
+        logger.exception("Editor upload failed")
+        return redirect(url_for("studio.studio_index", error=f"Could not read that file: {exc}"))
+    finally:
+        try:
+            stored.unlink()
+        except OSError:
+            pass
+    return redirect(url_for("studio.studio_editor", project_id=project.id))
+
+
+@studio_bp.get("/<project_id>")
+def studio_editor(project_id: str):
+    project = _load_or_404(project_id)
+    return render_template(
+        "studio_editor.html",
+        project=project,
+        options=_voice_options(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# JSON API
+# ---------------------------------------------------------------------------
+
+
+@studio_bp.get("/api/projects")
+def api_list_projects():
+    return jsonify({"projects": get_store().list_projects()})
+
+
+@studio_bp.get("/api/projects/<project_id>")
+def api_get_project(project_id: str):
+    return jsonify(_project_payload(_load_or_404(project_id)))
+
+
+@studio_bp.delete("/api/projects/<project_id>")
+def api_delete_project(project_id: str):
+    _load_or_404(project_id)
+    get_store().delete(project_id)
+    return jsonify({"deleted": project_id})
+
+
+@studio_bp.put("/api/projects/<project_id>/sections/<section_id>")
+def api_update_section(project_id: str, section_id: str):
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text")
+    if not isinstance(text, str):
+        return jsonify({"error": "text is required"}), 400
+    store = get_store()
+    _load_or_404(project_id)
+    with store.editing(project_id) as project:
+        try:
+            changes = store.update_section_text(project, section_id, text)
+            section = project.section(section_id)
+        except KeyError:
+            abort(404)
+        if isinstance(payload.get("title"), str) and payload["title"].strip():
+            section.title = payload["title"].strip()
+        paragraphs = _paragraph_payload(project, section)
+    return jsonify({"changes": changes, "paragraphs": paragraphs})
+
+
+@studio_bp.put("/api/projects/<project_id>/voice")
+def api_update_voice(project_id: str):
+    payload = request.get_json(silent=True) or {}
+    store = get_store()
+    _load_or_404(project_id)
+    with store.editing(project_id) as project:
+        current = project.voice
+        try:
+            voice = VoiceSettings(
+                tts_provider=str(payload.get("tts_provider", current.tts_provider)),
+                language=str(payload.get("language", current.language)),
+                voice=str(payload.get("voice", current.voice)),
+                speed=min(2.0, max(0.5, float(payload.get("speed", current.speed)))),
+                use_gpu=bool(payload.get("use_gpu", current.use_gpu)),
+            )
+        except (TypeError, ValueError):
+            return jsonify({"error": "invalid voice settings"}), 400
+        store.set_voice(project, voice)
+        result = _project_payload(project)
+    return jsonify(result)
+
+
+@studio_bp.post("/api/projects/<project_id>/generate")
+def api_generate(project_id: str):
+    payload = request.get_json(silent=True) or {}
+    _load_or_404(project_id)
+    section_ids = payload.get("section_ids")
+    paragraph_ids = payload.get("paragraph_ids")
+    job = get_generator().submit(
+        project_id,
+        section_ids=section_ids if isinstance(section_ids, list) else None,
+        paragraph_ids=paragraph_ids if isinstance(paragraph_ids, list) else None,
+        only_needed=bool(payload.get("only_needed", True)),
+    )
+    return jsonify(job.to_dict()), 202
+
+
+@studio_bp.get("/api/projects/<project_id>/jobs")
+def api_jobs(project_id: str):
+    jobs = get_generator().jobs_for(project_id)
+    return jsonify({"jobs": [job.to_dict() for job in jobs]})
+
+
+@studio_bp.get("/api/projects/<project_id>/jobs/<job_id>")
+def api_job(project_id: str, job_id: str):
+    try:
+        job = get_generator().get(job_id)
+    except KeyError:
+        abort(404)
+    if job.project_id != project_id:
+        abort(404)
+    return jsonify(job.to_dict())
+
+
+@studio_bp.post("/api/projects/<project_id>/jobs/<job_id>/cancel")
+def api_cancel_job(project_id: str, job_id: str):
+    try:
+        job = get_generator().cancel(job_id)
+    except KeyError:
+        abort(404)
+    return jsonify(job.to_dict())
+
+
+@studio_bp.get("/api/projects/<project_id>/timeline")
+def api_timeline(project_id: str):
+    project = _load_or_404(project_id)
+    return jsonify(get_store().timeline(project, _section_ids_arg()))
+
+
+@studio_bp.get("/api/projects/<project_id>/mix.wav")
+def api_mix(project_id: str):
+    project = _load_or_404(project_id)
+    path = get_store().render_mix(project, _section_ids_arg())
+    if path is None:
+        return jsonify({"error": "No audio has been generated yet"}), 404
+    response = send_file(path, mimetype="audio/wav", conditional=True)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@studio_bp.get("/api/projects/<project_id>/peaks")
+def api_peaks(project_id: str):
+    project = _load_or_404(project_id)
+    store = get_store()
+    path = store.render_mix(project, _section_ids_arg())
+    if path is None:
+        return jsonify({"duration": 0.0, "peaks": []})
+    return jsonify(store.peaks(path))
+
+
+@studio_bp.get("/api/projects/<project_id>/audio/<paragraph_id>.wav")
+def api_paragraph_audio(project_id: str, paragraph_id: str):
+    project = _load_or_404(project_id)
+    try:
+        _, paragraph = project.find_paragraph(paragraph_id)
+    except KeyError:
+        abort(404)
+    path = get_store().audio_path(project, paragraph)
+    if path is None or not path.exists():
+        abort(404)
+    return send_file(path, mimetype="audio/wav", conditional=True)

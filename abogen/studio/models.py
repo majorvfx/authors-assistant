@@ -29,7 +29,7 @@ def split_paragraphs(text: str) -> List[str]:
 @dataclass
 class VoiceSettings:
     tts_provider: str = "kokoro"
-    language: str = "a"
+    language: str = "en-US"
     voice: str = "af_heart"
     speed: float = 1.0
     use_gpu: bool = True

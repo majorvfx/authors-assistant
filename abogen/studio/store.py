@@ -12,7 +12,9 @@ The root is ``$ABOGEN_STUDIO_DIR`` if set, else ``$ABOGEN_DATA/studio``, else
 
 from __future__ import annotations
 
+import contextlib
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -150,6 +152,14 @@ class StudioStore:
             data = json.loads(path.read_text(encoding="utf-8"))
         return StudioProject.from_dict(data)
 
+    @contextlib.contextmanager
+    def editing(self, project_id: str):
+        """Load a project, yield it for changes, and save it, under one lock."""
+        with self._lock:
+            project = self.load(project_id)
+            yield project
+            self.save(project)
+
     def save(self, project: StudioProject) -> None:
         project.updated_at = time.time()
         directory = self.project_dir(project.id)
@@ -269,9 +279,12 @@ class StudioStore:
         words: Sequence[WordTiming],
         *,
         exact: bool,
+        voice: Optional[VoiceSettings] = None,
     ) -> Paragraph:
+        """Store a paragraph's audio. ``voice`` is the voice it was made with
+        (defaults to the project's current voice)."""
         _, paragraph = project.find_paragraph(paragraph_id)
-        key = paragraph.content_key(project.voice)
+        key = paragraph.content_key(voice or project.voice)
         filename = f"{paragraph.id}_{key}.wav"
         target = self.audio_dir(project.id) / filename
         write_wav(target, samples, sample_rate)
@@ -335,6 +348,84 @@ class StudioStore:
             entries.append(entry)
         total = max(cursor - gap, 0.0) if any(e["start"] is not None for e in entries) else 0.0
         return {"duration": round(total, 4), "gap": gap, "paragraphs": entries}
+
+
+    # -- mixed audio for playback and export ---------------------------------
+    def render_mix(
+        self,
+        project: StudioProject,
+        section_ids: Optional[Iterable[str]] = None,
+        gap: float = DEFAULT_PARAGRAPH_GAP,
+    ) -> Optional[Path]:
+        """Join paragraph clips exactly as ``timeline()`` lays them out.
+
+        The result is cached by the clips it contains, so it is only rebuilt
+        after audio changes. Returns None when nothing has audio yet.
+        """
+        clips: List[Path] = []
+        for _section, paragraph in project.iter_paragraphs(section_ids):
+            path = self.audio_path(project, paragraph)
+            if path is not None and path.exists():
+                clips.append(path)
+        if not clips:
+            return None
+        digest = hashlib.sha1(
+            json.dumps([c.name for c in clips] + [gap]).encode("utf-8")
+        ).hexdigest()[:16]
+        cache_dir = self.project_dir(project.id) / "cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        target = cache_dir / f"mix_{digest}.wav"
+        if target.exists():
+            return target
+        for stale in cache_dir.glob("mix_*.wav"):
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+        rate: Optional[int] = None
+        parts: List[np.ndarray] = []
+        for index, clip in enumerate(clips):
+            data, clip_rate = read_wav(clip)
+            if rate is None:
+                rate = clip_rate
+            elif clip_rate != rate:
+                data = _resample(data, clip_rate, rate)
+            if index:
+                parts.append(np.zeros(int(round(gap * rate)), dtype=np.float32))
+            parts.append(data)
+        write_wav(target, np.concatenate(parts), rate or 24000)
+        return target
+
+    def peaks(self, path: Path, buckets_per_second: int = 50) -> Dict[str, Any]:
+        """Min/max pairs for drawing a waveform."""
+        data, rate = read_wav(path)
+        if data.size == 0:
+            return {"sample_rate": rate, "duration": 0.0, "peaks": []}
+        per_bucket = max(1, int(rate / buckets_per_second))
+        usable = (data.size // per_bucket) * per_bucket
+        peaks: List[float] = []
+        if usable:
+            frames = data[:usable].reshape(-1, per_bucket)
+            mins = frames.min(axis=1)
+            maxs = frames.max(axis=1)
+            stacked = np.empty(mins.size * 2, dtype=np.float32)
+            stacked[0::2] = mins
+            stacked[1::2] = maxs
+            peaks = [round(float(v), 3) for v in stacked]
+        return {
+            "sample_rate": rate,
+            "duration": round(data.size / float(rate), 4),
+            "buckets_per_second": rate / float(per_bucket),
+            "peaks": peaks,
+        }
+
+
+def _resample(data: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
+    if source_rate == target_rate or data.size == 0:
+        return data
+    length = int(round(data.size * target_rate / float(source_rate)))
+    positions = np.linspace(0, data.size - 1, length)
+    return np.interp(positions, np.arange(data.size), data).astype(np.float32)
 
 
 def write_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
