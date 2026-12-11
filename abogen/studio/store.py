@@ -61,6 +61,32 @@ def get_studio_root() -> Path:
     return root
 
 
+# Titles that files often carry but that say nothing about the document.
+_GENERIC_TITLES = {
+    "", "about:blank", "untitled", "untitled document", "document", "document1",
+    "word document", "microsoft word document", "title", "none",
+}
+_UPLOAD_PREFIX = re.compile(r"^[0-9a-f]{32}_")
+
+
+def _looks_generic(title: Optional[str], extra: Iterable[str] = ()) -> bool:
+    text = (title or "").strip()
+    return (
+        text.lower() in _GENERIC_TITLES
+        or text.lower() in extra
+        or bool(_UPLOAD_PREFIX.match(text))
+        or text.lower().startswith("microsoft word - ")
+    )
+
+
+def pick_title(candidate: Optional[str], source_filename: str, extra: Iterable[str] = ()) -> str:
+    """The document's own title when it has a real one, else its file name."""
+    if not _looks_generic(candidate, set(extra)):
+        return str(candidate).strip()
+    stem = _UPLOAD_PREFIX.sub("", Path(source_filename or "").stem)
+    return stem.replace("_", " ").strip() or "Untitled"
+
+
 def _check_id(value: str) -> str:
     if not _ID_RE.match(value or ""):
         raise KeyError(f"Invalid id: {value!r}")
@@ -135,11 +161,20 @@ class StudioStore:
         section_label: str = "chapters",
         voice: Optional[VoiceSettings] = None,
         source_path: Optional[Path] = None,
+        stored_name: Optional[str] = None,
     ) -> StudioProject:
-        """Create a project from an ``abogen.text_extractor.ExtractionResult``."""
+        """Create a project from an ``abogen.text_extractor.ExtractionResult``.
+
+        ``stored_name`` is the stem the upload was saved under; extractors use
+        it as a fallback title, so it is replaced by the real file name."""
         metadata = dict(getattr(extraction, "metadata", {}) or {})
-        title = metadata.get("title") or Path(source_filename).stem
-        sections = [(c.title, c.text) for c in extraction.chapters]
+        extra = {stored_name.lower()} if stored_name else set()
+        title = pick_title(metadata.get("title"), source_filename, extra)
+        metadata["title"] = title
+        sections = [
+            (title if _looks_generic(c.title, extra) else c.title, c.text)
+            for c in extraction.chapters
+        ]
         return self.create_project(
             title,
             sections,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -196,8 +197,12 @@ def studio_upload():
     file = request.files.get("source_file")
     if not file or not file.filename:
         return redirect(url_for("studio.studio_index", error="Choose a file to upload."))
-    filename = secure_filename(file.filename) or "upload.txt"
-    suffix = Path(filename).suffix.lower()
+    # The original name (which may have accents or other scripts) is kept for
+    # the title; the file itself is stored under a safe name.
+    original_name = Path(file.filename.replace("\\", "/")).name.strip() or "upload.txt"
+    suffix = Path(original_name).suffix.lower()
+    safe_stem = Path(secure_filename(original_name)).stem
+    filename = f"{safe_stem if safe_stem and safe_stem != suffix.lstrip('.') else 'document'}{suffix}"
     if suffix not in ALLOWED_SUFFIXES:
         return redirect(
             url_for(
@@ -205,12 +210,16 @@ def studio_upload():
                 error=f"{suffix or 'That file type'} isn't supported. Use .docx, .doc, .pdf, .epub, .md or .txt.",
             )
         )
-    uploads = Path(current_app.config.get("UPLOAD_FOLDER", "uploads"))
-    uploads.mkdir(parents=True, exist_ok=True)
-    stored = uploads / f"{uuid.uuid4().hex}_{filename}"
+    folder = Path(current_app.config.get("UPLOAD_FOLDER", "uploads")) / f"editor-{uuid.uuid4().hex}"
+    folder.mkdir(parents=True, exist_ok=True)
+    stored = folder / filename
     file.save(stored)
     try:
         extraction = extract_from_path(stored)
+        if suffix == ".pdf":
+            from abogen.studio.pdf_paragraphs import apply_pdf_paragraphs
+
+            apply_pdf_paragraphs(extraction, stored)
         label = chapter_label(infer_file_type(stored))
         if suffix in {".docx", ".doc"}:
             label = "pages" if all(c.title.startswith("Page ") for c in extraction.chapters) else "chapters"
@@ -221,7 +230,8 @@ def studio_upload():
         )
         project = get_store().create_from_extraction(
             extraction,
-            source_filename=filename,
+            source_filename=original_name,
+            stored_name=stored.stem,
             section_label=label,
             voice=voice,
             source_path=stored,
@@ -232,10 +242,7 @@ def studio_upload():
         logger.exception("Editor upload failed")
         return redirect(url_for("studio.studio_index", error=f"Could not read that file: {exc}"))
     finally:
-        try:
-            stored.unlink()
-        except OSError:
-            pass
+        shutil.rmtree(folder, ignore_errors=True)
     return redirect(url_for("studio.studio_editor", project_id=project.id))
 
 
