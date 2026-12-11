@@ -110,7 +110,7 @@ def export_audio(
     section_list = list(section_ids) if section_ids is not None else None
     mix = store.render_mix(project, section_list, gap, pages)
     if mix is None:
-        raise ExportError("Nothing is recorded yet. Press “Record changes” first.")
+        raise ExportError("Nothing is rendered yet. Press “Read to Me” first.")
     exports = store.project_dir(project.id) / "exports"
     exports.mkdir(parents=True, exist_ok=True)
     target = exports / f"{safe_stem(project.title)}.{fmt}"

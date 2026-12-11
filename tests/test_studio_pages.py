@@ -203,3 +203,19 @@ def test_web_page_range_generate_and_timeline(client):
     ]
     whole = client.get(f"/editor/api/projects/{project_id}/timeline").get_json()
     assert [e["status"] for e in whole["paragraphs"]] == ["missing", "ready", "ready"]
+
+
+def test_read_to_me_button_and_getting_started_guide(client):
+    home = client.get("/editor/").get_data(as_text=True)
+    assert "data-help-open" in home and 'id="aa-help"' in home and "help.js" in home
+    response = client.post(
+        "/editor/upload",
+        data={"source_file": (_paged_docx(), "paged.docx")},
+        content_type="multipart/form-data",
+    )
+    page = client.get(response.headers["Location"]).get_data(as_text=True)
+    assert "▶ Read to Me" in page
+    assert ">Record<" not in page
+    for scene in ("upload", "choose", "read", "follow", "edit", "rerender", "export", "assistant", "agent", "keys"):
+        assert f'id="aa-scene-{scene}"' in page
+    assert client.get("/static/help.css").status_code == 200

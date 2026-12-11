@@ -232,7 +232,7 @@
       rec.classList.remove("is-empty");
       rec.title = p.status === "stale" ? "Recorded before your latest edits" : "";
     } else {
-      rec.textContent = "Not recorded yet";
+      rec.textContent = "Not rendered yet";
       rec.classList.add("is-empty");
       rec.title = "";
     }
@@ -250,7 +250,7 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "studio-btn studio-btn--tiny";
-    button.textContent = `Record changes in this ${state.project.section_label === "pages" ? "page" : "chapter"}`;
+    button.textContent = `Read this ${state.project.section_label === "pages" ? "page" : "chapter"} to me`;
     button.addEventListener("click", () => generate(true, { section_ids: [section.id] }));
     meta.append(button);
     header.append(h2, meta);
@@ -266,7 +266,7 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "studio-btn studio-btn--tiny";
-    button.textContent = "Record changes on this page";
+    button.textContent = "Read this page to me";
     button.addEventListener("click", () => generate(true, { pages: [page, page] }));
     div.append(label, button);
     return div;
@@ -798,7 +798,7 @@
       time = state.entries.get(pid)?.start ?? null;
     }
     if (time == null) {
-      setStatus(rowFor(pid)?.dataset.status === "missing" ? "That paragraph isn't recorded yet." : "That paragraph isn't in what you're listening to.");
+      setStatus(rowFor(pid)?.dataset.status === "missing" ? "That paragraph isn't rendered yet. Press “Read to Me”." : "That paragraph isn't in what you're listening to.");
       return;
     }
     seek(time);
@@ -980,13 +980,26 @@
   });
 
   // ------------------------------------------------------------ recording
-  async function generate(onlyNeeded, scope) {
+  // "Read to Me": render what's new or changed, and start playing as soon
+  // as there is something to hear.
+  async function generate(onlyNeeded, scope, { autoplay = true } = {}) {
     await flushSaves();
     const body = { ...(scope || rangeBody()), only_needed: onlyNeeded };
     try {
       const job = await request("/generate", { method: "POST", body: JSON.stringify(body) });
-      if (job.total === 0) { setStatus("Everything here is already recorded and up to date."); return; }
+      if (job.total === 0) {
+        if (autoplay && state.timeline.duration > 0) {
+          setStatus("Everything here is up to date. Playing…");
+          if (scope && !scope.paragraph_ids) seekToScope(scope);
+          play();
+        } else {
+          setStatus("Everything here is up to date.");
+        }
+        return;
+      }
       state.job = job;
+      state.autoplay = autoplay;
+      state.autoplayScope = scope || null;
       showJob(job);
       pollJob();
     } catch (error) {
@@ -994,14 +1007,28 @@
     }
   }
 
+  // Start of a chapter or page within what's loaded, for playing it.
+  function seekToScope(scope) {
+    const entry = state.timeline.paragraphs.find((e) => {
+      if (e.start == null) return false;
+      if (scope.section_ids) return scope.section_ids.includes(e.section_id);
+      if (scope.pages) return e.page >= scope.pages[0] && e.page <= scope.pages[1];
+      return true;
+    });
+    if (entry) seek(entry.start);
+  }
+
   function showJob(job) {
     const active = job.status === "queued" || job.status === "running";
     $("studio-stop").hidden = !active;
-    if (job.status === "queued") setStatus(`Waiting to record ${plural(job.total, "paragraph")}…`);
-    else if (job.status === "running") setStatus(`Recording… ${job.done} of ${job.total} paragraphs`);
-    else if (job.status === "done") setStatus(`Done: ${plural(job.done, "paragraph")} recorded.`);
-    else if (job.status === "failed") setStatus(`Recording failed: ${job.error}`);
-    else if (job.status === "cancelled") setStatus("Recording cancelled.");
+    root.classList.toggle("is-rendering", active);
+    const listen = audio.paused ? " Press ▶ to listen while it works." : "";
+    if (job.status === "queued") setStatus(`Rendering to recreate the recording… getting ready (${plural(job.total, "paragraph")}).`);
+    else if (job.status === "running" && job.done === 0) setStatus(`Rendering to recreate the recording… warming up the voice (${plural(job.total, "paragraph")}).`);
+    else if (job.status === "running") setStatus(`Rendering to recreate the recording… ${job.done} of ${job.total} paragraphs.${listen}`);
+    else if (job.status === "done") setStatus(`Ready: ${plural(job.done, "paragraph")} rendered.${audio.paused ? " Press ▶ to listen." : ""}`);
+    else if (job.status === "failed") setStatus(`Rendering failed: ${job.error}`);
+    else if (job.status === "cancelled") setStatus("Rendering stopped.");
   }
 
   function pollJob() {
@@ -1012,16 +1039,47 @@
       try { job = await request(`/jobs/${state.job.id}`); } catch (_) { pollJob(); return; }
       const progressed = job.done !== state.job.done;
       state.job = job;
-      showJob(job);
       const finished = ["done", "failed", "cancelled"].includes(job.status);
       if (finished) state.job = null;
-      if (finished || (progressed && audio.paused)) {
+      if (progressed && state.autoplay && job.done > 0) {
+        // First audio is ready: start reading.
+        state.autoplay = false;
+        await refreshProject();
+        await loadAudio({ keepPosition: false });
+        await whenLoaded();
+        if (state.autoplayScope && !state.autoplayScope.paragraph_ids) seekToScope(state.autoplayScope);
+        play();
+      } else if (finished || (progressed && audio.paused)) {
         await refreshProject();
         await loadAudio();
+      } else if (progressed) {
+        await refreshProject();
+        state.pendingAudio = true; // picked up when playback reaches the end
       }
+      showJob(job);
       if (!finished) pollJob();
+      else if (state.pendingAudio && !audio.paused) { state.pendingAudio = false; await loadAudio(); }
     }, 1200);
   }
+
+  function whenLoaded() {
+    return new Promise((resolve) => {
+      if (!audio.src || audio.readyState >= 1) { resolve(); return; }
+      audio.addEventListener("loadedmetadata", () => setTimeout(resolve, 0), { once: true });
+      setTimeout(resolve, 4000);
+    });
+  }
+
+  // Playing while rendering: when playback reaches the end of what's ready,
+  // load the newly rendered paragraphs and keep going.
+  audio.addEventListener("ended", async () => {
+    if (!(state.pendingAudio || state.job)) return;
+    state.pendingAudio = false;
+    const position = audio.currentTime;
+    await loadAudio();
+    await whenLoaded();
+    if (state.timeline.duration > position + 0.2) { seek(position); play(); }
+  });
 
   async function stopRecording() {
     if (!state.job) return;
@@ -1168,9 +1226,9 @@
       if (p.status === "stale") stale += 1;
     }
     const notes = [];
-    if (missing) notes.push(`${plural(missing, "paragraph")} not recorded yet will be left out`);
+    if (missing) notes.push(`${plural(missing, "paragraph")} not rendered yet will be left out`);
     if (stale) notes.push(`${plural(stale, "edited paragraph")} still ${stale === 1 ? "has its" : "have their"} old recording`);
-    exportNote.textContent = notes.length ? `Audio: ${notes.join("; ")}. Press “Record changes” first to include them.` : "";
+    exportNote.textContent = notes.length ? `Audio: ${notes.join("; ")}. Press “Read to Me” first to include them.` : "";
   }
   async function runExport(kind, format) {
     await flushSaves();
@@ -1306,7 +1364,7 @@
       all.textContent = "Accept all";
       all.addEventListener("click", async () => {
         for (const card of assistantResults.querySelectorAll(".studio-suggestion:not([data-state])")) await acceptSuggestion(card, false);
-        if ($("assistant-autogen").checked) generate(true);
+        if ($("assistant-autogen").checked) generate(true, null, { autoplay: false });
       });
       assistantResults.append(all);
     }
@@ -1355,7 +1413,7 @@
       applySectionResult(result, null, { rerender: true });
       card.dataset.state = "accepted";
       card.querySelector(".studio-suggestion__buttons")?.querySelectorAll(".studio-btn").forEach((b) => b.remove());
-      if (record && $("assistant-autogen").checked) generate(true, { paragraph_ids: result.paragraphs.filter((p) => p.status !== "ready").map((p) => p.id) });
+      if (record && $("assistant-autogen").checked) generate(true, { paragraph_ids: result.paragraphs.filter((p) => p.status !== "ready").map((p) => p.id) }, { autoplay: false });
     } catch (error) {
       assistantStatus.textContent = `Couldn't apply that edit: ${error.message}`;
     }

@@ -49,12 +49,14 @@ Recording uses an NVIDIA GPU when there is one, which is much faster. Anyone wit
 
 1. Open the editor, drop a document on the upload box, and click **Open in editor**.
 2. In the sidebar, choose what to listen to: a chapter, a page range, or the whole document.
-3. Click **Record changes**. The first time, this records everything in your selection.
+3. Click **▶ Read to Me**. The status says "Rendering to recreate the recording…" and playback starts by itself as soon as the first paragraph is ready. Press ▶ any time to listen while the rest renders.
 4. Press play (or **Ctrl+Space**). Words light up as they're read. Turn off **Follow along** to stop the text from scrolling with the voice.
 5. Edit in the right-hand pane. Press **Enter** to split a paragraph and **Backspace** at the start of one to join it to the one above.
-6. Click **Record changes** again, or the **Record changes on this page / in this chapter** button next to a heading. Only edited paragraphs are re-recorded. Click **Stop** to cancel a recording.
+6. Click **▶ Read to Me** again, or the **Read this page to me / Read this chapter to me** button next to a heading. Only edited paragraphs are rendered again. Click **Stop** to cancel rendering.
 7. Use **Export** for audio or the edited text.
 
+
+New here? Click **? Help** at the top of any page for the Getting Started guide: animated walk-throughs of every step, plus a "Show me on screen" tour that points at the real buttons.
 Other shortcuts: **Ctrl+Alt+←/→** jump back or forward five seconds, and **Alt+click** in your edits plays that paragraph.
 
 **Old .doc files** need [LibreOffice](https://www.libreoffice.org/) installed for the conversion, or save them as .docx from Word first.

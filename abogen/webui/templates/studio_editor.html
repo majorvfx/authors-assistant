@@ -47,15 +47,15 @@
         <input type="range" id="voice-speed" min="0.5" max="2" step="0.05" value="1">
       </label>
       <label class="studio-check"><input type="checkbox" id="voice-gpu"> Use GPU (off = CPU only)</label>
-      <p class="studio-muted studio-small">Changing the voice marks existing recordings as out of date.</p>
+      <p class="studio-muted studio-small">Changing the voice means paragraphs are rendered again the next time you press Read to Me.</p>
     </details>
     <div class="studio-resizer studio-resizer--x" data-resize="sidebar" title="Drag to resize"></div>
   </aside>
 
   <section class="studio-main">
     <div class="studio-toolbar">
-      <button type="button" class="studio-btn studio-btn--primary" data-action="generate" title="Record paragraphs in this range that are new or changed">Record changes</button>
-      <button type="button" class="studio-btn" data-action="regenerate-all" title="Re-record every paragraph in this range">Re-record all</button>
+      <button type="button" class="studio-btn studio-btn--primary studio-btn--read" data-action="generate" data-tour="read" title="Render what's new or changed in this range, then read it aloud">▶ Read to Me</button>
+      <button type="button" class="studio-btn" data-action="regenerate-all" title="Render every paragraph in this range again, even unchanged ones">Re-render all</button>
       <details class="studio-export" id="studio-export">
         <summary class="studio-btn">Export</summary>
         <div class="studio-export__panel">
@@ -84,7 +84,7 @@
       </details>
       <button type="button" class="studio-btn" data-action="toggle-assistant" id="studio-assistant-toggle" aria-expanded="false">✦ Assistant</button>
       <span class="studio-status" id="studio-status" aria-live="polite"></span>
-      <button type="button" class="studio-btn studio-btn--small" data-action="stop" id="studio-stop" hidden title="Stop after the paragraph being recorded now">Stop</button>
+      <button type="button" class="studio-btn studio-btn--small" data-action="stop" id="studio-stop" hidden title="Stop rendering after the current paragraph">Stop</button>
       <span class="studio-toolbar__spacer"></span>
       <label class="studio-check" title="Scroll the text to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
       <span class="studio-save" id="studio-save" aria-live="polite"></span>
@@ -128,7 +128,7 @@
     <textarea id="assistant-instruction" rows="4" placeholder="For example: tighten the prose, fix the dialogue punctuation, or spell out numbers so they read aloud well."></textarea>
     <div class="studio-assistant__actions">
       <button type="button" class="studio-btn studio-btn--primary" data-action="assistant-ask">Suggest edits</button>
-      <label class="studio-check studio-small"><input type="checkbox" id="assistant-autogen" checked> Record accepted edits</label>
+      <label class="studio-check studio-small"><input type="checkbox" id="assistant-autogen" checked> Read accepted edits to me</label>
     </div>
     <p class="studio-small" id="assistant-status" aria-live="polite"></p>
     <div class="studio-assistant__results" id="assistant-results"></div>
@@ -145,7 +145,7 @@
     </div>
     <div class="studio-wave" id="studio-wave" tabindex="0" aria-label="Audio timeline">
       <canvas id="studio-wave-canvas"></canvas>
-      <div class="studio-wave__empty" id="studio-wave-empty">Nothing recorded here yet. Press “Record changes”.</div>
+      <div class="studio-wave__empty" id="studio-wave-empty">Nothing to play yet. Press “▶ Read to Me”.</div>
     </div>
     <audio id="studio-audio" preload="auto"></audio>
   </footer>

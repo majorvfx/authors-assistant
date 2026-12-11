@@ -6,6 +6,7 @@
   <div class="card studio-home__upload">
     <h1>Listen, edit, regenerate</h1>
     <p class="studio-muted">Upload a manuscript, pick the pages or chapters you want to hear, then edit the text while it plays. Only the paragraphs you change are re-recorded.</p>
+    <p><button type="button" class="studio-btn studio-btn--small" data-help-open>? New here? See how it works</button></p>
     {% if error %}<div class="notice notice--error">{{ error }}</div>{% endif %}
     <form method="post" action="{{ url_for('studio.studio_upload') }}" enctype="multipart/form-data" class="studio-upload" id="studio-upload">
       <label class="studio-drop" for="studio-file" id="studio-drop">

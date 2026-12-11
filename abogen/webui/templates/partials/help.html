@@ -1,0 +1,167 @@
+<div class="aa-help" id="aa-help" hidden role="dialog" aria-modal="true" aria-labelledby="aa-help-title">
+  <div class="aa-help__backdrop" data-help-close></div>
+  <div class="aa-help__window">
+    <header class="aa-help__head">
+      <div>
+        <p class="aa-help__eyebrow">Getting started</p>
+        <h2 id="aa-help-title">How to use Author's Assistant</h2>
+      </div>
+      <button type="button" class="aa-help__close" data-help-close aria-label="Close">✕</button>
+    </header>
+    <div class="aa-help__body">
+      <nav class="aa-help__steps" aria-label="Topics">
+        <ol id="aa-help-list"></ol>
+      </nav>
+      <section class="aa-help__main">
+        <div class="aa-help__stage" id="aa-help-stage" aria-hidden="true"></div>
+        <div class="aa-help__text">
+          <h3 id="aa-help-step-title"></h3>
+          <ol class="aa-help__how" id="aa-help-how"></ol>
+          <p class="aa-help__tip" id="aa-help-tip"></p>
+        </div>
+        <footer class="aa-help__foot">
+          <button type="button" class="aa-help__btn" data-help-prev>‹ Back</button>
+          <span class="aa-help__dots" id="aa-help-dots"></span>
+          <button type="button" class="aa-help__btn aa-help__btn--ghost" data-help-tour id="aa-help-tour">Show me on screen</button>
+          <button type="button" class="aa-help__btn aa-help__btn--primary" data-help-next>Next ›</button>
+        </footer>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="aa-tour" id="aa-tour" hidden>
+  <div class="aa-tour__spot" id="aa-tour-spot"></div>
+  <div class="aa-tour__bubble" id="aa-tour-bubble" role="dialog" aria-live="polite">
+    <p class="aa-tour__count" id="aa-tour-count"></p>
+    <p class="aa-tour__text" id="aa-tour-text"></p>
+    <div class="aa-tour__buttons">
+      <button type="button" class="aa-help__btn" data-tour-prev>‹ Back</button>
+      <button type="button" class="aa-help__btn aa-help__btn--primary" data-tour-next>Next ›</button>
+      <button type="button" class="aa-help__btn aa-help__btn--ghost" data-tour-end>Done</button>
+    </div>
+  </div>
+</div>
+
+{# Animated illustrations, one per topic. Copied into the stage when shown so
+   the animation starts from the beginning each time. #}
+<template id="aa-scene-upload">
+  <div class="hs hs-upload">
+    <div class="hs-file"><span class="hs-file__fold"></span><span class="hs-file__label">DOCX</span><span class="hs-file__lines"></span></div>
+    <div class="hs-drop"><span>Drop your manuscript here</span><small>Word · PDF · EPUB · Markdown · Text</small></div>
+    <div class="hs-button hs-upload__open">Open in editor</div>
+    <div class="hs-cursor hs-upload__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-choose">
+  <div class="hs hs-choose">
+    <div class="hs-side">
+      <div class="hs-side__title">Chapters</div>
+      <div class="hs-side__item hs-choose__a">Chapter One <i>pp. 1–9</i></div>
+      <div class="hs-side__item hs-choose__b">Chapter Two <i>pp. 9–18</i></div>
+      <div class="hs-side__item">Chapter Three <i>pp. 18–26</i></div>
+      <div class="hs-side__title">Pages</div>
+      <div class="hs-pages"><span class="hs-input">3</span> to <span class="hs-input">7</span> <span class="hs-mini">Go</span></div>
+    </div>
+    <div class="hs-pager">‹ Page <span class="hs-input hs-choose__page"><b class="hs-type">12</b></span> of 153 ›</div>
+    <div class="hs-cursor hs-choose__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-read">
+  <div class="hs hs-read">
+    <div class="hs-button hs-button--gold hs-read__btn">▶ Read to Me</div>
+    <div class="hs-status"><span class="hs-read__status"></span></div>
+    <div class="hs-progress"><span></span></div>
+    <div class="hs-wave hs-read__wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="hs-cursor hs-read__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-follow">
+  <div class="hs hs-follow">
+    <p class="hs-prose"><span class="hs-w">The</span> <span class="hs-w">lighthouse</span> <span class="hs-w">stood</span> <span class="hs-w">alone</span> <span class="hs-w">on</span> <span class="hs-w">the</span> <span class="hs-w">rocky</span> <span class="hs-w">point,</span> <span class="hs-w">its</span> <span class="hs-w">lamp</span> <span class="hs-w">turning</span> <span class="hs-w">slowly</span> <span class="hs-w">through</span> <span class="hs-w">the</span> <span class="hs-w">fog.</span></p>
+    <div class="hs-player"><span class="hs-play">❚❚</span><div class="hs-wave hs-wave--full"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b class="hs-playhead"></b></div></div>
+  </div>
+</template>
+
+<template id="aa-scene-edit">
+  <div class="hs hs-edit">
+    <div class="hs-cols"><span>Recording · what you hear</span><span>Your edits · type here</span></div>
+    <div class="hs-row">
+      <p class="hs-rec">Every night the keeper <span class="hs-edit__old">wiped</span> the salt from the glass.</p>
+      <p class="hs-ed">Every night the keeper <span class="hs-edit__gone">wiped</span><span class="hs-edit__new"><b class="hs-type">polished</b></span> the salt from the glass.<span class="hs-caret"></span></p>
+    </div>
+    <div class="hs-legend"><span class="hs-legend__rm">Removed</span><span class="hs-legend__add">Added</span></div>
+  </div>
+</template>
+
+<template id="aa-scene-rerender">
+  <div class="hs hs-rerender">
+    <div class="hs-pagebreak"><span>Page 4</span><span class="hs-mini hs-rerender__btn">Read this page to me</span></div>
+    <div class="hs-row hs-row--stale hs-rerender__row">
+      <p class="hs-rec"><span class="hs-rerender__rec">Every night the keeper wiped the salt from the glass.</span></p>
+      <p class="hs-ed">Every night the keeper polished the salt from the glass.</p>
+    </div>
+    <div class="hs-row"><p class="hs-rec">He did not mind the solitude.</p><p class="hs-ed">He did not mind the solitude.</p></div>
+    <div class="hs-status"><span class="hs-rerender__status"></span></div>
+    <div class="hs-cursor hs-rerender__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-export">
+  <div class="hs hs-export">
+    <div class="hs-button hs-export__btn">Export</div>
+    <div class="hs-menu">
+      <div class="hs-menu__label">Audio</div>
+      <div class="hs-menu__row"><span>MP3</span><span class="hs-export__m4b">M4B</span><span>WAV</span><span>FLAC</span></div>
+      <div class="hs-menu__label">Document</div>
+      <div class="hs-menu__row"><span class="hs-export__docx">Word</span><span>Markdown</span><span>Text</span></div>
+    </div>
+    <div class="hs-download"><span class="hs-download__file">My Book.m4b</span></div>
+    <div class="hs-cursor hs-export__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-assistant">
+  <div class="hs hs-assistant">
+    <div class="hs-panel">
+      <div class="hs-panel__title">✦ Assistant</div>
+      <div class="hs-textarea"><b class="hs-type">Tighten this paragraph</b></div>
+      <div class="hs-button hs-button--gold hs-assistant__ask">Suggest edits</div>
+      <div class="hs-card">
+        <p>It was <s>very, very</s> <u>bitterly</u> cold <s>outside</s> that night.</p>
+        <div class="hs-card__buttons"><span class="hs-mini hs-mini--gold hs-assistant__accept">Accept</span><span class="hs-mini">Reject</span></div>
+      </div>
+    </div>
+    <div class="hs-cursor hs-assistant__cursor"></div>
+  </div>
+</template>
+
+<template id="aa-scene-agent">
+  <div class="hs hs-agent">
+    <div class="hs-chat">
+      <div class="hs-chat__title">Your AI agent</div>
+      <div class="hs-bubble hs-bubble--me">Rename Mara to Ilse in chapter two, then read it to me.</div>
+      <div class="hs-bubble hs-bubble--ai">Done: 14 changes. Rendering now.</div>
+    </div>
+    <div class="hs-link"><span></span><span></span><span></span></div>
+    <div class="hs-doc">
+      <div class="hs-doc__title">Chapter Two</div>
+      <p><span class="hs-agent__name">Mara</span> walked to the harbor at dawn.</p>
+      <p>The gulls followed <span class="hs-agent__name">Mara</span> along the pier.</p>
+    </div>
+  </div>
+</template>
+
+<template id="aa-scene-keys">
+  <div class="hs hs-keys">
+    <div class="hs-key-row"><kbd>Ctrl</kbd>+<kbd>Space</kbd><span>Play / pause</span></div>
+    <div class="hs-key-row"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd><kbd>→</kbd><span>Back / forward 5 seconds</span></div>
+    <div class="hs-key-row"><kbd>Enter</kbd><span>Split a paragraph</span></div>
+    <div class="hs-key-row"><kbd>Backspace</kbd><span>At the start: join with the one above</span></div>
+    <div class="hs-key-row"><kbd>Alt</kbd>+<span class="hs-click">click</span><span>In your edits: play that paragraph</span></div>
+    <div class="hs-key-row"><span class="hs-click">click</span><span>A word in the recording: play from there</span></div>
+  </div>
+</template>
