@@ -708,6 +708,72 @@
     await loadAudio({ keepPosition: false });
   }
 
+  // ---------------------------------------------------------------- export
+  const exportEl = $("studio-export");
+  const exportScope = $("export-scope");
+  const exportNote = $("export-note");
+
+  function exportSections() {
+    return exportScope.value === "all" ? state.project.sections.map((s) => s.id) : selectedIds();
+  }
+
+  function updateExportNote() {
+    const ids = new Set(exportSections());
+    let missing = 0;
+    let stale = 0;
+    for (const section of state.project.sections) {
+      if (!ids.has(section.id)) continue;
+      for (const p of section.paragraphs) {
+        if (p.status === "missing") missing += 1;
+        if (p.status === "stale") stale += 1;
+      }
+    }
+    const notes = [];
+    if (missing) notes.push(`${missing} paragraph${missing === 1 ? " has" : "s have"} no audio and will be left out`);
+    if (stale) notes.push(`${stale} changed paragraph${stale === 1 ? " still has its" : "s still have their"} old audio`);
+    exportNote.textContent = notes.length ? `Audio export: ${notes.join("; ")}. Press Generate audio first to include them.` : "";
+  }
+
+  async function runExport(kind, format) {
+    await flushSaves();
+    const ids = exportSections();
+    if (!ids.length) { exportNote.textContent = "Nothing selected to export."; return; }
+    const url = `${api}/export/${kind}?format=${format}&sections=${encodeURIComponent(ids.join(","))}`;
+    exportNote.textContent = kind === "audio" ? "Preparing audio…" : "Preparing document…";
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        let message = response.statusText;
+        try { message = (await response.json()).error || message; } catch (_) {}
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = match ? decodeURIComponent(match[1]) : `export.${format}`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      updateExportNote();
+    } catch (error) {
+      exportNote.textContent = `Export failed: ${error.message}`;
+    }
+  }
+
+  exportEl.addEventListener("toggle", () => { if (exportEl.open) updateExportNote(); });
+  exportScope.addEventListener("change", updateExportNote);
+  exportEl.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-export]");
+    if (button) runExport(button.dataset.export, button.dataset.format);
+  });
+  document.addEventListener("click", (event) => {
+    // Ignore the synthetic click on the download link.
+    if (event.isTrusted && exportEl.open && !exportEl.contains(event.target)) exportEl.open = false;
+  });
+
   root.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action]");
     if (!button) return;

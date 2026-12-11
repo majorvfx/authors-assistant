@@ -50,6 +50,32 @@
       <button type="button" class="studio-btn studio-btn--primary" data-action="generate">Generate audio</button>
       <button type="button" class="studio-btn" data-action="regenerate-all" title="Re-record every selected paragraph, even unchanged ones">Re-record all</button>
       <span class="studio-status" id="studio-status" aria-live="polite"></span>
+      <details class="studio-export" id="studio-export">
+        <summary class="studio-btn">Export</summary>
+        <div class="studio-export__panel card">
+          <label>Include
+            <select id="export-scope">
+              <option value="selected">Selected {{ project.section_label }}</option>
+              <option value="all">Whole document</option>
+            </select>
+          </label>
+          <div class="studio-export__group">
+            <span class="studio-export__label">Audio</span>
+            <button type="button" class="studio-btn" data-export="audio" data-format="mp3">MP3</button>
+            <button type="button" class="studio-btn" data-export="audio" data-format="m4b" title="Audiobook with chapter marks">M4B</button>
+            <button type="button" class="studio-btn" data-export="audio" data-format="wav">WAV</button>
+            <button type="button" class="studio-btn" data-export="audio" data-format="flac">FLAC</button>
+            <button type="button" class="studio-btn" data-export="audio" data-format="opus">Opus</button>
+          </div>
+          <div class="studio-export__group">
+            <span class="studio-export__label">Document</span>
+            <button type="button" class="studio-btn" data-export="document" data-format="docx">Word (.docx)</button>
+            <button type="button" class="studio-btn" data-export="document" data-format="md">Markdown</button>
+            <button type="button" class="studio-btn" data-export="document" data-format="txt">Text</button>
+          </div>
+          <p class="studio-muted studio-small" id="export-note"></p>
+        </div>
+      </details>
       <span class="studio-toolbar__spacer"></span>
       <label class="studio-check" title="Scroll the document to follow the spoken word"><input type="checkbox" id="studio-follow" checked> Follow along</label>
       <span class="studio-save" id="studio-save" aria-live="polite"></span>

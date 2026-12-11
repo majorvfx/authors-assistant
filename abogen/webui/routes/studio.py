@@ -339,3 +339,45 @@ def api_paragraph_audio(project_id: str, paragraph_id: str):
     if path is None or not path.exists():
         abort(404)
     return send_file(path, mimetype="audio/wav", conditional=True)
+
+
+@studio_bp.get("/api/projects/<project_id>/export/audio")
+def api_export_audio(project_id: str):
+    from abogen.studio.export import AUDIO_FORMATS, ExportError, export_audio
+
+    project = _load_or_404(project_id)
+    fmt = request.args.get("format", "mp3").lower()
+    if fmt not in AUDIO_FORMATS:
+        return jsonify({"error": f"Unsupported audio format: {fmt}"}), 400
+    try:
+        path = export_audio(get_store(), project, fmt, _section_ids_arg())
+    except ExportError as exc:
+        return jsonify({"error": str(exc)}), 409
+    return send_file(
+        path,
+        mimetype=AUDIO_FORMATS[fmt]["mime"],
+        as_attachment=True,
+        download_name=path.name,
+    )
+
+
+@studio_bp.get("/api/projects/<project_id>/export/document")
+def api_export_document(project_id: str):
+    import io
+
+    from abogen.studio.export import DOCUMENT_FORMATS, ExportError, export_document, safe_stem
+
+    project = _load_or_404(project_id)
+    fmt = request.args.get("format", "docx").lower()
+    if fmt not in DOCUMENT_FORMATS:
+        return jsonify({"error": f"Unsupported document format: {fmt}"}), 400
+    try:
+        data = export_document(project, fmt, _section_ids_arg())
+    except ExportError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return send_file(
+        io.BytesIO(data),
+        mimetype=DOCUMENT_FORMATS[fmt],
+        as_attachment=True,
+        download_name=f"{safe_stem(project.title)}.{fmt}",
+    )

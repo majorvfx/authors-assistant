@@ -220,3 +220,90 @@ def test_upload_rejects_unknown_types(client):
 def test_unknown_project_is_404(client):
     assert client.get("/editor/api/projects/proj_missing").status_code == 404
     assert client.get("/editor/api/projects/..%2F..").status_code == 404
+
+
+def _generated_project(store, label="chapters"):
+    generator = StudioGenerator(store, backend_factory=FakeBackend, autostart=False)
+    project = store.create_project(
+        "Export Book",
+        [("Chapter One", "Chapter One\n\nAlpha beta gamma."), ("Chapter Two", "Delta epsilon zeta.")],
+        section_label=label,
+        metadata={"artist": "Jane Writer"},
+    )
+    job = generator.submit(project.id)
+    generator.run_job_now(job.id)
+    return store.load(project.id)
+
+
+def test_chapter_marks_follow_sections(store):
+    from abogen.studio.export import chapter_marks
+
+    project = _generated_project(store)
+    marks = chapter_marks(store, project, gap=0.5)
+
+    assert [m["title"] for m in marks] == ["Chapter One", "Chapter Two"]
+    assert marks[0]["start"] == 0.0
+    assert marks[0]["end"] == marks[1]["start"]
+    assert marks[1]["end"] == pytest.approx(store.timeline(project, gap=0.5)["duration"])
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg not installed")
+@pytest.mark.parametrize("fmt", ["mp3", "m4b", "flac", "opus", "wav"])
+def test_export_audio_formats(store, fmt):
+    from abogen.studio.export import export_audio
+
+    project = _generated_project(store)
+    path = export_audio(store, project, fmt)
+
+    assert path.exists() and path.stat().st_size > 0
+    assert path.suffix == f".{fmt}"
+    if fmt == "m4b":
+        import json
+        import subprocess
+
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_chapters", "-show_format", "-of", "json", str(path)],
+            capture_output=True,
+            check=True,
+        )
+        info = json.loads(probe.stdout)
+        assert [c["tags"]["title"] for c in info["chapters"]] == ["Chapter One", "Chapter Two"]
+        assert info["format"]["tags"]["title"] == "Export Book"
+
+
+def test_export_document_formats(store, tmp_path):
+    from abogen.studio.export import export_document
+    from abogen.text_extractor import extract_from_path
+
+    project = _generated_project(store)
+
+    markdown = export_document(project, "md").decode("utf-8")
+    assert markdown == "# Export Book\n\n## Chapter One\n\nAlpha beta gamma.\n\n## Chapter Two\n\nDelta epsilon zeta.\n"
+    text = export_document(project, "txt").decode("utf-8")
+    assert text.startswith("Chapter One\n\nAlpha beta gamma.")
+
+    path = tmp_path / "round.docx"
+    path.write_bytes(export_document(project, "docx"))
+    again = extract_from_path(path)
+    assert [c.title for c in again.chapters] == ["Chapter One", "Chapter Two"]
+    assert again.metadata["artist"] == "Jane Writer"
+
+
+def test_export_endpoints(client):
+    response = client.post(
+        "/editor/upload",
+        data={"source_file": (_docx_bytes(), "manuscript.docx")},
+        content_type="multipart/form-data",
+    )
+    project_id = response.headers["Location"].rstrip("/").split("/")[-1]
+
+    assert client.get(f"/editor/api/projects/{project_id}/export/audio?format=wav").status_code == 409
+    doc = client.get(f"/editor/api/projects/{project_id}/export/document?format=docx")
+    assert doc.status_code == 200
+    assert "attachment" in doc.headers["Content-Disposition"]
+    assert client.get(f"/editor/api/projects/{project_id}/export/document?format=exe").status_code == 400
+
+    job = client.post(f"/editor/api/projects/{project_id}/generate", json={}).get_json()
+    _wait_for(client, project_id, job["id"])
+    audio = client.get(f"/editor/api/projects/{project_id}/export/audio?format=wav")
+    assert audio.status_code == 200 and audio.data[:4] == b"RIFF"
