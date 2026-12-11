@@ -304,7 +304,11 @@ class StudioGenerator:
                     job.status = "cancelled"
                     break
                 job.current_paragraph = ids[index]
-                saved = self._save_audio(job.project_id, ids[index], texts[index], voice, audio)
+                try:
+                    saved = self._save_audio(job.project_id, ids[index], texts[index], voice, audio)
+                except KeyError:  # the document was deleted
+                    job.status = "cancelled"
+                    break
                 if saved:
                     job.done += 1
                 else:

@@ -22,6 +22,7 @@ import shutil
 import tempfile
 import threading
 import time
+import uuid
 import wave
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -71,6 +72,10 @@ class StudioStore:
         self.root = Path(root) if root is not None else get_studio_root()
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # Bumped on every save so open editors can tell that a project
+        # changed elsewhere (another window, the assistant, an outside agent).
+        self._boot = uuid.uuid4().hex[:8]
+        self._revisions: Dict[str, int] = {}
 
     # -- paths -------------------------------------------------------------
     def project_dir(self, project_id: str) -> Path:
@@ -161,8 +166,14 @@ class StudioStore:
             yield project
             self.save(project)
 
+    def revision(self, project_id: str) -> str:
+        with self._lock:
+            return f"{self._boot}:{self._revisions.get(project_id, 0)}"
+
     def save(self, project: StudioProject) -> None:
         project.updated_at = time.time()
+        with self._lock:
+            self._revisions[project.id] = self._revisions.get(project.id, 0) + 1
         directory = self.project_dir(project.id)
         directory.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(project.to_dict(), ensure_ascii=False, indent=1)

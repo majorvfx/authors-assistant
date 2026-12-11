@@ -1,4 +1,115 @@
-# abogen <img width="40px" title="abogen icon" src="https://raw.githubusercontent.com/denizsafak/abogen/refs/heads/main/abogen/assets/icon.ico" align="right" style="padding-left: 10px; padding-top:5px;">
+# Author's Assistant <img width="44px" title="Author's Assistant" src="abogen/assets/authors_assistant.png" align="right">
+
+**Listen to your manuscript, edit it while it plays, and re-record only what changed.** Everything runs on your own computer with free, local voices.
+
+<img title="Author's Assistant editor, dark mode" src="docs/images/editor-dark.png" width="100%">
+
+*Powered by [Abogen](https://github.com/denizsafak/abogen) and the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voice model.*
+
+## What it does
+
+- **Upload** a Word document (.docx or .doc), PDF, EPUB, Markdown or plain text. Google Docs work too: *File › Download › Microsoft Word (.docx)*.
+- **Pick what to hear**: the whole book, one chapter, or a range of pages. Pages come from the file's own page breaks when it has them, otherwise about 300 words make a page. "Page 3 of 120" at the top lets you jump to any page.
+- **Read along**: each word lights up as it is spoken, and the waveform shows where you are. Click a word, or anywhere on the waveform, to hear it from there.
+- **Edit side by side**: the left pane shows the text as it was recorded, the right pane is yours to edit. Words you removed are struck through in red, and words you added are underlined in gold.
+- **Re-record just the changes** for a page, a chapter, or everything you're listening to. Unchanged paragraphs keep their audio.
+- **Export** audio (MP3, M4B audiobook with chapter marks, WAV, FLAC, Opus) and the edited text (Word, Markdown, plain text).
+- **Get AI help**: ask the built-in assistant for edits with any OpenAI-compatible model, local or in the cloud, and accept or reject each suggestion. Or connect your own agent (Claude Desktop, Claude Code, Cursor...) through MCP.
+- Light and dark mode, resizable panes, and it works on an NVIDIA GPU or on the CPU alone.
+
+## Install
+
+### Windows
+
+1. Install [espeak-ng](https://github.com/espeak-ng/espeak-ng/releases/latest) (download and run the `.msi`).
+2. Download this repository (**Code › Download ZIP**) and extract it somewhere permanent, such as `Documents\Authors Assistant`.
+3. Double-click **`WINDOWS_INSTALL.bat`**. It installs its own copy of Python and everything else, including GPU support when you have an NVIDIA card, and offers to put an **Authors Assistant** shortcut on your desktop.
+4. Start it from the shortcut. A small window opens (keep it open while you work) and the editor opens in your browser at <http://127.0.0.1:8808/editor/>.
+
+The first recording downloads the voice model once (about 330 MB).
+
+### macOS and Linux
+
+```bash
+# 1. Install espeak-ng
+brew install espeak-ng          # macOS
+sudo apt install espeak-ng      # Ubuntu / Debian
+
+# 2. In the folder you downloaded or cloned:
+./start.sh
+```
+
+`start.sh` installs everything on the first run (it uses [uv](https://docs.astral.sh/uv/)), then opens the editor. Run `./start.sh --update` after downloading a newer version.
+
+### GPU or CPU
+
+Recording uses an NVIDIA GPU when there is one, which is much faster. Anyone without one can still use it: untick **Use GPU** in the editor's **Voice** panel (or on the upload page) to record on the CPU.
+
+## Using the editor
+
+1. Open the editor, drop a document on the upload box, and click **Open in editor**.
+2. In the sidebar, choose what to listen to: a chapter, a page range, or the whole document.
+3. Click **Record changes**. The first time, this records everything in your selection.
+4. Press play (or **Ctrl+Space**). Words light up as they're read. Turn off **Follow along** to stop the text from scrolling with the voice.
+5. Edit in the right-hand pane. Press **Enter** to split a paragraph and **Backspace** at the start of one to join it to the one above.
+6. Click **Record changes** again, or the **Record changes on this page / in this chapter** button next to a heading. Only edited paragraphs are re-recorded. Click **Stop** to cancel a recording.
+7. Use **Export** for audio or the edited text.
+
+Other shortcuts: **Ctrl+Alt+←/→** jump back or forward five seconds, and **Alt+click** in your edits plays that paragraph.
+
+**Old .doc files** need [LibreOffice](https://www.libreoffice.org/) installed for the conversion, or save them as .docx from Word first.
+
+## AI help
+
+### The built-in assistant
+
+Open **Settings › LLM** and fill in an OpenAI-compatible address, API key and model, then click **✦ Assistant** in the editor, select some paragraphs and say what you want ("tighten this", "fix the dialogue punctuation", "spell out numbers so they read aloud well"). Each suggested edit shows what would change; accept or reject it, and accepted edits can be recorded straight away.
+
+| Where the model runs | Address | Model example | Key |
+|---|---|---|---|
+| [Ollama](https://ollama.com) on your computer | `http://localhost:11434/v1` | `llama3.1:8b` | leave empty |
+| [LM Studio](https://lmstudio.ai) on your computer | `http://localhost:1234/v1` | the model you loaded | leave empty |
+| OpenAI | `https://api.openai.com/v1` | a model from your account | your API key |
+| Claude ([compatibility endpoint](https://platform.claude.com/docs/en/api/openai-sdk)) | `https://api.anthropic.com/v1/` | `claude-sonnet-5-5` | your API key |
+| Any other OpenAI-compatible service | its `/v1` address | | |
+
+Your text is only sent to the model when you ask the assistant for suggestions.
+
+### Connect your own agent (MCP)
+
+Author's Assistant includes an [MCP](https://modelcontextprotocol.io) server, so agents such as Claude Desktop, Claude Code or Cursor can read your documents, make edits (they appear live in the open editor), re-record and export. Keep Author's Assistant running, then add the server to your agent. The upload page shows the exact command path for your computer under **Work with an AI agent**.
+
+Claude Desktop (*Settings › Developer › Edit config*), Cursor and similar apps:
+
+```json
+{
+  "mcpServers": {
+    "authors-assistant": {
+      "command": "C:\\path\\to\\Authors Assistant\\python_embedded\\Scripts\\authors-assistant-mcp.exe"
+    }
+  }
+}
+```
+
+Claude Code:
+
+```bash
+claude mcp add authors-assistant -- authors-assistant-mcp
+```
+
+The agent gets these tools: `list_documents`, `read_document`, `edit_paragraph`, `replace_text`, `record_changes`, `recording_status` and `export`. If Author's Assistant runs on another port or computer, pass `--url http://host:port` or set `AUTHORS_ASSISTANT_URL`.
+
+## Privacy
+
+Documents, recordings and edits stay on your computer (in your user data folder; set `ABOGEN_STUDIO_DIR` to move them). The app listens only on your own computer (127.0.0.1) unless you start it with `--host 0.0.0.0`. Nothing leaves your computer unless you use the AI assistant or connect an agent that uses a cloud model.
+
+## Credits and license
+
+Author's Assistant is built on [Abogen](https://github.com/denizsafak/abogen) by Deniz Şafak and uses the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model. It is released under the MIT license, like Abogen (see [LICENSE](LICENSE)). The rest of Abogen (the **Audiobook Builder** for converting whole books in one go, voice mixing, subtitles and the desktop app) is still included; its documentation follows below.
+
+---
+
+# About Abogen (the engine underneath)
 
 [![Build Status](https://github.com/denizsafak/abogen/actions/workflows/test_pip.yml/badge.svg)](https://github.com/denizsafak/abogen/actions)
 [![GitHub Release](https://img.shields.io/github/v/release/denizsafak/abogen)](https://github.com/denizsafak/abogen/releases/latest)

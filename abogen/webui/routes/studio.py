@@ -133,6 +133,7 @@ def _project_payload(project: StudioProject) -> Dict[str, Any]:
             for section in project.sections
         ],
         "summary": get_store().summary(project),
+        "revision": get_store().revision(project.id),
     }
 
 
@@ -159,12 +160,31 @@ def _voice_options() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _agent_command() -> str:
+    """Full path of the MCP server command, for the agent setup help."""
+    import shutil
+    import sys
+
+    found = shutil.which("authors-assistant-mcp")
+    if found:
+        return found
+    scripts = Path(sys.executable).parent
+    name = "authors-assistant-mcp.exe" if sys.platform.startswith("win") else "authors-assistant-mcp"
+    return str(scripts / name)
+
+
 @studio_bp.get("/")
 def studio_index():
+    import json
+
+    command = _agent_command()
+    config = {"mcpServers": {"authors-assistant": {"command": command}}}
     return render_template(
         "studio_index.html",
         projects=get_store().list_projects(),
         error=request.args.get("error"),
+        agent_command=command,
+        agent_config=json.dumps(config, indent=2),
     )
 
 
@@ -244,9 +264,38 @@ def api_get_project(project_id: str):
     return jsonify(_project_payload(_load_or_404(project_id)))
 
 
+@studio_bp.get("/api/projects/<project_id>/version")
+def api_project_version(project_id: str):
+    """Cheap check for open editors: has the project changed, and is any
+    recording running (perhaps started from another window or an agent)?"""
+    store = get_store()
+    try:
+        exists = (store.project_dir(project_id) / "project.json").exists()
+    except KeyError:
+        exists = False
+    if not exists:
+        abort(404)
+    active = [
+        job
+        for job in get_generator().jobs_for(project_id)
+        if job.status in ("queued", "running")
+    ]
+    active.sort(key=lambda job: job.created_at)
+    return jsonify(
+        {
+            "revision": store.revision(project_id),
+            "job": active[-1].to_dict() if active else None,
+        }
+    )
+
+
 @studio_bp.delete("/api/projects/<project_id>")
 def api_delete_project(project_id: str):
     _load_or_404(project_id)
+    generator = get_generator()
+    for job in generator.jobs_for(project_id):
+        if job.status in ("queued", "running"):
+            generator.cancel(job.id)
     get_store().delete(project_id)
     return jsonify({"deleted": project_id})
 
@@ -268,7 +317,9 @@ def api_update_section(project_id: str, section_id: str):
         if isinstance(payload.get("title"), str) and payload["title"].strip():
             section.title = payload["title"].strip()
         paragraphs = _paragraph_payload(project, section)
-    return jsonify({"changes": changes, "paragraphs": paragraphs})
+    return jsonify(
+        {"changes": changes, "paragraphs": paragraphs, "revision": store.revision(project_id)}
+    )
 
 
 @studio_bp.put("/api/projects/<project_id>/voice")
@@ -443,7 +494,14 @@ def api_update_paragraph(project_id: str, paragraph_id: str):
             return jsonify({"error": "This paragraph changed since the suggestion was made."}), 409
         changes = store.update_paragraph_text(project, paragraph_id, text)
         paragraphs = _paragraph_payload(project, section)
-    return jsonify({"section_id": section.id, "changes": changes, "paragraphs": paragraphs})
+    return jsonify(
+        {
+            "section_id": section.id,
+            "changes": changes,
+            "paragraphs": paragraphs,
+            "revision": store.revision(project_id),
+        }
+    )
 
 
 @studio_bp.get("/api/assistant/status")

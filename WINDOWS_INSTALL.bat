@@ -9,54 +9,34 @@ cd /d "%~dp0"
 set MISAKI_LANG=en
 
 :::
-:::      _    ____   ___   ____  _____ _   _ 
-:::     / \  | __ ) / _ \ / ___|| ____| \ | |
-:::    / _ \ |  _ \| | | | |  _ |  _| |  \| |
-:::   / ___ \| |_) | |_| | |_| || |___| |\  |
-:::  /_/   \_\____/ \___/ \____||_____|_| \_|
-:::                                           
+:::    Author's Assistant
+:::    Listen to your manuscript, edit it, re-record what changed.
+:::    Powered by Abogen
 :::
 
 for /f "delims=: tokens=*" %%A in ('findstr /b ::: "%~f0"') do @echo(%%A
 
 set CURRENT_DIR="%CD%"
 set "UV_CACHE_DIR=%~dp0.uv_cache"
-set NAME=abogen
+set "NAME=Author's Assistant"
 set PROJECTFOLDER=abogen
-set RUN=python_embedded\Scripts\abogen.exe
+set RUN=python_embedded\Scripts\authors-assistant.exe
 set PYPROJECT_FILE=pyproject.toml
 set LAST_DIR_FILE=%PROJECTFOLDER%\last_known_directory.txt
 set refrenv=%PROJECTFOLDER%\refrenv.bat
 set PYTHON_PATH=python_embedded\pythonw.exe
 set PYTHON_CONSOLE_PATH=python_embedded\python.exe
 
-:: ---------------------------------------------------------
-:: Version Selection
-:: ---------------------------------------------------------
+:: Author's Assistant is installed from this folder (the PyPI "abogen"
+:: package doesn't include the editor).
+set INSTALL_SOURCE=dev
 echo.
-echo Select installation version:
-echo [1] Stable (PyPI)  - Safer, recommended for most users.
-echo [2] Dev (Local)    - Install from current folder (may include commits after the latest release).
-echo.
-choice /C 12 /M "Your choice"
-
-if errorlevel 2 (
-    set INSTALL_SOURCE=dev
-    echo.
-    echo Selected: Dev - Local Editable
-) else (
-    set INSTALL_SOURCE=pypi
-    echo.
-    echo Selected: Stable - PyPI
-)
-echo.
-:: ---------------------------------------------------------
 
 :: Check for updates
 echo Checking for updates...
 set VERSION_FILE=%PROJECTFOLDER%\VERSION
-set VERSION_URL=https://raw.githubusercontent.com/denizsafak/abogen/refs/heads/main/abogen/VERSION
-set UPDATE_ZIP_URL=https://github.com/denizsafak/abogen/archive/refs/heads/main.zip
+set VERSION_URL=https://raw.githubusercontent.com/majorvfx/authors-assistant/refs/heads/main/abogen/VERSION
+set UPDATE_ZIP_URL=https://github.com/majorvfx/authors-assistant/archive/refs/heads/main.zip
 set UPDATE_ZIP=%PROJECTFOLDER%\update.zip
 
 if exist "%VERSION_FILE%" (
@@ -128,10 +108,10 @@ if exist "%VERSION_FILE%" (
             if not exist "%TEMP%\abogen_update" mkdir "%TEMP%\abogen_update"
             powershell -Command "Expand-Archive -Path '%UPDATE_ZIP%' -DestinationPath '%TEMP%\abogen_update' -Force"
             
-            if exist "%TEMP%\abogen_update\abogen-main" (
+            if exist "%TEMP%\abogen_update\authors-assistant-main" (
                 :: Copy files from the extracted directory to the current directory
                 echo Installing update...
-                xcopy /E /Y /I "%TEMP%\abogen_update\abogen-main\*" "."
+                xcopy /E /Y /I "%TEMP%\abogen_update\authors-assistant-main\*" "."
                 
                 :: Clean up
                 rmdir /S /Q "%TEMP%\abogen_update"
@@ -232,7 +212,7 @@ if errorlevel 1 (
 
 :: Install docopt's fixed version
 echo Installing fixed version of docopt...
-%PYTHON_CONSOLE_PATH% -m uv pip install --system --force-reinstall https://github.com/denizsafak/abogen/raw/refs/heads/main/abogen/resources/docopt-0.6.2-py2.py3-none-any.whl
+%PYTHON_CONSOLE_PATH% -m uv pip install --system --force-reinstall "%PROJECTFOLDER%\resources\docopt-0.6.2-py2.py3-none-any.whl"
 if errorlevel 1 (
     echo Failed to install fixed version of docopt.
     pause
@@ -241,7 +221,7 @@ if errorlevel 1 (
 
 :: Install progress's fixed version
 echo Installing fixed version of progress...
-%PYTHON_CONSOLE_PATH% -m uv pip install --system --force-reinstall https://github.com/denizsafak/abogen/raw/refs/heads/main/abogen/resources/progress-1.6-py3-none-any.whl
+%PYTHON_CONSOLE_PATH% -m uv pip install --system --force-reinstall "%PROJECTFOLDER%\resources\progress-1.6-py3-none-any.whl"
 if errorlevel 1 (
     echo Failed to install fixed version of progress.
     pause

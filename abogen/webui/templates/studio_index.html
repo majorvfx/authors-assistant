@@ -7,33 +7,92 @@
     <h1>Listen, edit, regenerate</h1>
     <p class="studio-muted">Upload a manuscript, pick the pages or chapters you want to hear, then edit the text while it plays. Only the paragraphs you change are re-recorded.</p>
     {% if error %}<div class="notice notice--error">{{ error }}</div>{% endif %}
-    <form method="post" action="{{ url_for('studio.studio_upload') }}" enctype="multipart/form-data" class="studio-upload">
-      <label class="studio-drop" for="studio-file">
-        <span class="studio-drop__title">Choose a document</span>
+    <form method="post" action="{{ url_for('studio.studio_upload') }}" enctype="multipart/form-data" class="studio-upload" id="studio-upload">
+      <label class="studio-drop" for="studio-file" id="studio-drop">
+        <span class="studio-drop__title">Choose a document or drop it here</span>
         <span class="studio-muted">Word (.docx, .doc), PDF, EPUB, Markdown or plain text. For Google Docs use File › Download › Microsoft Word (.docx).</span>
-        <input id="studio-file" type="file" name="source_file" accept=".docx,.doc,.pdf,.epub,.md,.markdown,.txt" required>
+        <span class="studio-drop__pick"><span class="studio-btn">Browse…</span> <span class="studio-drop__name" id="studio-file-name">No file chosen</span></span>
+        <input id="studio-file" class="studio-drop__input" type="file" name="source_file" accept=".docx,.doc,.pdf,.epub,.md,.markdown,.txt" required>
       </label>
       <label class="studio-check"><input type="checkbox" name="use_gpu" checked> Use the GPU if there is one (turn off to use the CPU only)</label>
-      <button type="submit" class="studio-btn studio-btn--primary">Open in editor</button>
+      <button type="submit" class="studio-btn studio-btn--primary" id="studio-upload-button">Open in editor</button>
     </form>
   </div>
 
-  <div class="card studio-home__projects">
-    <h2>Your documents</h2>
-    {% if projects %}
-    <ul class="studio-project-list">
-      {% for p in projects %}
-      <li>
-        <a href="{{ url_for('studio.studio_editor', project_id=p.id) }}">
-          <strong>{{ p.title }}</strong>
-          <span class="studio-muted">{{ p.sections }} {{ p.section_label }} · {{ p.paragraphs }} paragraphs · {{ p.audio.ready }} with audio{% if p.audio.stale %} · {{ p.audio.stale }} changed{% endif %}</span>
-        </a>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="studio-muted">Nothing here yet. Upload a document to start.</p>
-    {% endif %}
+  <div class="studio-home__side">
+    <div class="card studio-home__projects">
+      <h2>Your documents</h2>
+      {% if projects %}
+      <ul class="studio-project-list">
+        {% for p in projects %}
+        <li class="studio-project" data-project-id="{{ p.id }}">
+          <a href="{{ url_for('studio.studio_editor', project_id=p.id) }}">
+            <strong>{{ p.title }}</strong>
+            <span class="studio-muted">{{ p.pages }} page{{ '' if p.pages == 1 else 's' }}{% if p.section_label == 'chapters' and p.sections > 1 %} · {{ p.sections }} chapters{% endif %} · {% if p.audio.ready == p.paragraphs %}all recorded{% elif p.audio.ready or p.audio.stale %}{{ p.audio.ready }} of {{ p.paragraphs }} paragraphs recorded{% if p.audio.stale %}, {{ p.audio.stale }} changed{% endif %}{% else %}not recorded yet{% endif %}</span>
+          </a>
+          <button type="button" class="studio-link studio-project__delete" data-delete="{{ p.id }}" data-title="{{ p.title }}" title="Delete this document and its recordings">Delete</button>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="studio-muted">Nothing here yet. Upload a document to start.</p>
+      {% endif %}
+    </div>
+
+    <details class="card studio-home__agent">
+      <summary><h2>Work with an AI agent</h2></summary>
+      <p class="studio-muted">Two ways to get AI help with edits:</p>
+      <p><strong>In the editor.</strong> Open <a href="{{ url_for('settings.settings_page') }}">Settings › LLM</a> and enter any OpenAI-compatible address, key and model: a local model in Ollama or LM Studio, or a cloud service. Then use ✦ Assistant in the editor.</p>
+      <p><strong>From your own agent.</strong> Claude Desktop, Claude Code, Cursor and other apps that support MCP can read your documents, make edits and re-record them while this app is open. Add this server to the app's MCP settings:</p>
+      <pre class="studio-code" id="agent-config">{{ agent_config }}</pre>
+      <button type="button" class="studio-btn studio-btn--small" data-copy="agent-config">Copy</button>
+      <p class="studio-muted studio-small">For Claude Code run: <code>claude mcp add authors-assistant -- "{{ agent_command }}"</code></p>
+    </details>
   </div>
 </section>
+<script>
+(() => {
+  const input = document.getElementById("studio-file");
+  const drop = document.getElementById("studio-drop");
+  const name = document.getElementById("studio-file-name");
+  const form = document.getElementById("studio-upload");
+  const show = () => { name.textContent = input.files.length ? input.files[0].name : "No file chosen"; };
+  input.addEventListener("change", show);
+  ["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, (event) => {
+    event.preventDefault();
+    drop.classList.add("is-over");
+  }));
+  ["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("is-over")));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    if (!event.dataTransfer.files.length) return;
+    input.files = event.dataTransfer.files;
+    show();
+  });
+  form.addEventListener("submit", () => {
+    const button = document.getElementById("studio-upload-button");
+    button.disabled = true;
+    button.textContent = "Reading the document…";
+  });
+  document.addEventListener("click", async (event) => {
+    const copy = event.target.closest("[data-copy]");
+    if (copy) {
+      const text = document.getElementById(copy.dataset.copy).textContent;
+      try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch (_) { copy.textContent = "Select and copy the text above"; }
+      return;
+    }
+    const button = event.target.closest("[data-delete]");
+    if (!button) return;
+    if (button.dataset.confirming !== "yes") {
+      button.dataset.confirming = "yes";
+      button.textContent = "Delete for good?";
+      setTimeout(() => { if (button.isConnected) { button.dataset.confirming = ""; button.textContent = "Delete"; } }, 4000);
+      return;
+    }
+    const response = await fetch(`{{ url_for('studio.api_list_projects') }}/${button.dataset.delete}`, { method: "DELETE" });
+    if (response.ok) button.closest("li").remove();
+    else button.textContent = "Couldn't delete";
+  });
+})();
+</script>
 {% endblock %}

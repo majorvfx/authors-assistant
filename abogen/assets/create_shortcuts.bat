@@ -1,9 +1,9 @@
 @echo off
 setlocal
-set "target=%~dp0..\..\python_embedded\Scripts\abogen.exe"
-set "icon=%~dp0icon.ico"
-set "shortcut=%USERPROFILE%\Desktop\abogen.lnk"
-set "shortcutParent=%~dp0..\..\abogen.lnk"
+set "target=%~dp0..\..\python_embedded\Scripts\authors-assistant.exe"
+set "icon=%~dp0authors_assistant.ico"
+set "shortcut=%USERPROFILE%\Desktop\Authors Assistant.lnk"
+set "shortcutParent=%~dp0..\..\Authors Assistant.lnk"
 
 set "create_desktop_shortcut=true"
 

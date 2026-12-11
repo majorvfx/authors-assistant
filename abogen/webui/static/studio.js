@@ -47,6 +47,7 @@
     activeWord: -1,
     lastUserScroll: 0,
     currentPage: 1,
+    revision: null, // server revision of the project we last saw
   };
 
   // ------------------------------------------------------------------ utils
@@ -541,6 +542,7 @@
   }
 
   function applySectionResult(result, focus, { rerender = true } = {}) {
+    if (result.revision) state.revision = result.revision;
     const section = state.project.sections.find((s) => s.id === result.section_id);
     if (!section) return;
     // Keep text the author typed after this save was sent.
@@ -985,6 +987,8 @@
   }
 
   function showJob(job) {
+    const active = job.status === "queued" || job.status === "running";
+    $("studio-stop").hidden = !active;
     if (job.status === "queued") setStatus(`Waiting to record ${plural(job.total, "paragraph")}…`);
     else if (job.status === "running") setStatus(`Recording… ${job.done} of ${job.total} paragraphs`);
     else if (job.status === "done") setStatus(`Done: ${plural(job.done, "paragraph")} recorded.`);
@@ -1002,6 +1006,7 @@
       state.job = job;
       showJob(job);
       const finished = ["done", "failed", "cancelled"].includes(job.status);
+      if (finished) state.job = null;
       if (finished || (progressed && audio.paused)) {
         await refreshProject();
         await loadAudio();
@@ -1010,21 +1015,81 @@
     }, 1200);
   }
 
-  // Refresh statuses and recorded text without disturbing what's being typed.
-  async function refreshProject() {
+  async function stopRecording() {
+    if (!state.job) return;
+    try {
+      const job = await request(`/jobs/${state.job.id}/cancel`, { method: "POST" });
+      showJob(job);
+      setStatus("Stopping after the current paragraph…");
+    } catch (error) {
+      setStatus(`Could not stop: ${error.message}`);
+    }
+  }
+
+  // Notice changes made somewhere else: another window, the assistant, or an
+  // outside agent connected through MCP. Cheap to ask, so ask every few
+  // seconds while the page is visible.
+  async function checkForOutsideChanges() {
+    if (document.visibilityState !== "visible" || !state.project) return;
+    let info;
+    try { info = await request("/version"); } catch (_) { return; }
+    if (info.job && !state.job) {
+      state.job = info.job;
+      showJob(info.job);
+      pollJob();
+    }
+    if (state.job) return; // the recording poll keeps the page up to date
+    if (!info.revision || info.revision === state.revision) return;
+    // Wait until our own edits are saved, then catch up.
+    if (state.saveTimers.size || state.saving.size) return;
+    await refreshProject({ reloadAudio: true });
+  }
+  setInterval(checkForOutsideChanges, 3000);
+
+  // Bring the page up to date with the server without disturbing what's
+  // being typed: statuses, recorded text, and edits made elsewhere.
+  const shape = (project) => project.sections.map((s) => `${s.id}:${s.paragraphs.map((p) => p.id).join(",")}`).join("|");
+  const recordings = (project) => project.sections.map((s) => s.paragraphs.map((p) => `${p.id}=${p.recorded_text ?? ""}`).join("\n")).join("\n");
+
+  async function refreshProject({ reloadAudio = false } = {}) {
     const fresh = await request("");
     const typing = new Map();
-    for (const { p } of allParagraphs()) if (state.saveTimers.has(p.id)) typing.set(p.id, p.text);
+    for (const { p } of allParagraphs()) if (state.saveTimers.has(p.id) || state.saving.has(p.id)) typing.set(p.id, p.text);
+    const structural = shape(fresh) !== shape(state.project) || fresh.page_count !== state.project.page_count;
+    const audioChanged = recordings(fresh) !== recordings(state.project);
+    const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".studio-edit") : null;
+    const focusPid = focused ? focused.dataset.pid : null;
+    const caret = focused ? caretOffset(focused) : null;
     state.project = fresh;
-    for (const { p } of allParagraphs()) {
-      if (typing.has(p.id)) p.text = typing.get(p.id);
-      const row = rowFor(p.id);
-      if (!row) continue;
-      fillRecorded(row, p);
-      if (typing.has(p.id)) row.dataset.status = "stale";
-      updateDiff(row);
+    state.revision = fresh.revision || state.revision;
+    for (const { p } of allParagraphs()) if (typing.has(p.id)) p.text = typing.get(p.id);
+    if (structural && !typing.size) {
+      if (state.range.type === "section" && !fresh.sections.some((s) => s.id === state.range.id)) state.range = defaultRange();
+      const scroll = docEl.scrollTop;
+      renderDoc();
+      docEl.scrollTop = scroll;
+      $("range-label").textContent = rangeLabel();
+      if (focusPid) {
+        const edit = rowFor(focusPid)?.querySelector(".studio-edit");
+        if (edit) { edit.focus(); placeCaret(edit, Math.min(caret ?? 0, editText(edit).length)); }
+      }
+    } else {
+      for (const { p } of allParagraphs()) {
+        const row = rowFor(p.id);
+        if (!row) continue;
+        const edit = row.querySelector(".studio-edit");
+        if (!typing.has(p.id) && editText(edit) !== p.text) {
+          edit.textContent = p.text;
+          if (edit === focused) placeCaret(edit, Math.min(caret ?? 0, p.text.length));
+        }
+        fillRecorded(row, p);
+        if (typing.has(p.id)) row.dataset.status = "stale";
+        updateDiff(row);
+      }
     }
     renderSidebar();
+    if (reloadAudio && (audioChanged || structural)) await loadAudio();
+    else drawWave();
   }
 
   // ----------------------------------------------------------------- voice
@@ -1303,6 +1368,7 @@
     else if (action === "next-page") goToPage(state.currentPage + 1);
     else if (action === "toggle-assistant") toggleAssistant();
     else if (action === "assistant-ask") askAssistant();
+    else if (action === "stop") stopRecording();
   });
 
   document.addEventListener("keydown", (event) => {
@@ -1323,6 +1389,7 @@
       docEl.textContent = `Could not load the document: ${error.message}`;
       return;
     }
+    state.revision = state.project.revision || null;
     showVoice(state.project.voice);
     await setRange(defaultRange());
     try {

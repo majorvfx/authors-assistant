@@ -45,6 +45,7 @@ dependencies = [
   "static_ffmpeg>=2.13",
   "Markdown>=3.9",
   "python-docx>=1.1.0",
+  "mcp>=2.3,<3",
   "Flask>=3.1.0",
   "numpy>=1.24.0",
   "gpustat>=1.1.1",
@@ -82,6 +83,8 @@ allow-direct-references = true
 abogen = "abogen.pyqt.main:main"
 
 [project.scripts]
+authors-assistant = "abogen.webui.launcher:main"
+authors-assistant-mcp = "abogen.studio.agent_server:main"
 abogen-cli = "abogen.webui.app:main"
 abogen-web = "abogen.webui.app:main"
 abogen-pyqt = "abogen.pyqt.main:main"
