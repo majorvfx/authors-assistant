@@ -468,6 +468,9 @@
   padding: 0.7rem 0.9rem 0.8rem;
 }
 .studio-player__controls { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.studio-player__field { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--muted); }
+.studio-player__field select { font: inherit; font-size: 0.85rem; color: var(--text); background: var(--bg-alt); border: 1px solid var(--panel-border); border-radius: 6px; padding: 0.25rem 0.4rem; max-width: 15rem; }
+.studio-player__field select:focus { outline: 2px solid rgba(var(--accent-rgb), 0.6); outline-offset: 1px; }
 .studio-player__now { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 .studio-time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
 .studio-wave {

@@ -1166,18 +1166,29 @@
   const voiceGpu = $("voice-gpu");
   const voiceLists = JSON.parse(voiceName.dataset.voices || "{}");
 
+  const playerVoice = $("player-voice");
+  const ACCENTS = { a: "American", b: "British", e: "Spanish", f: "French", h: "Hindi", i: "Italian", j: "Japanese", p: "Portuguese", z: "Mandarin" };
+  // "af_heart" -> "Heart · American female"; other names are shown as they are.
+  function voiceLabel(name) {
+    const m = /^([a-z])([fm])_(.+)$/.exec(name || "");
+    if (!m || !ACCENTS[m[1]]) return name;
+    const nice = m[3].replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    return `${nice} · ${ACCENTS[m[1]]} ${m[2] === "f" ? "female" : "male"}`;
+  }
   function fillVoices(provider, selected) {
-    voiceName.innerHTML = "";
     const voices = voiceLists[provider] || [];
     const list = voices.length ? voices.slice() : [];
     if (selected && !list.includes(selected)) list.unshift(selected);
-    for (const name of list) {
-      const option = document.createElement("option");
-      option.value = name;
-      option.textContent = name;
-      voiceName.append(option);
+    for (const select of [voiceName, playerVoice]) {
+      select.innerHTML = "";
+      for (const name of list) {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = voiceLabel(name);
+        select.append(option);
+      }
+      select.value = selected || list[0] || "";
     }
-    voiceName.value = selected || list[0] || "";
   }
   function showVoice(voice) {
     voiceProvider.value = voice.tts_provider;
@@ -1201,13 +1212,39 @@
       });
       await refreshProject();
       drawWave();
+      return true;
     } catch (error) {
       setStatus(`Voice not saved: ${error.message}`);
+      return false;
     }
   }
   voiceProvider.addEventListener("change", () => { fillVoices(voiceProvider.value, null); saveVoice(); });
   voiceLanguage.addEventListener("change", saveVoice);
-  voiceName.addEventListener("change", saveVoice);
+  voiceName.addEventListener("change", () => { playerVoice.value = voiceName.value; saveVoice().then(voiceChanged); });
+  playerVoice.addEventListener("change", () => { voiceName.value = playerVoice.value; saveVoice().then(voiceChanged); });
+  function voiceChanged(ok) {
+    if (ok) setStatus(`Voice set to ${voiceLabel(voiceName.value)}. Press “Read to Me” to hear it.`);
+  }
+
+  // Playback speed: changes how fast the audio plays, without re-rendering.
+  const playerRate = $("player-rate");
+  function applyRate() {
+    const rate = Number(playerRate.value) || 1;
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+    audio.preservesPitch = true;
+  }
+  try {
+    const savedRate = localStorage.getItem("aa-playback-rate");
+    if (savedRate && [...playerRate.options].some((o) => o.value === savedRate)) playerRate.value = savedRate;
+  } catch (_) {}
+  playerRate.addEventListener("change", () => {
+    applyRate();
+    try { localStorage.setItem("aa-playback-rate", playerRate.value); } catch (_) {}
+  });
+  audio.addEventListener("loadedmetadata", applyRate);
+  audio.addEventListener("play", applyRate);
+  applyRate();
   voiceSpeed.addEventListener("input", () => { $("voice-speed-value").textContent = `${Number(voiceSpeed.value).toFixed(2)}×`; });
   voiceSpeed.addEventListener("change", saveVoice);
   voiceGpu.addEventListener("change", saveVoice);

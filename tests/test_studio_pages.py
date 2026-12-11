@@ -216,6 +216,8 @@ def test_read_to_me_button_and_getting_started_guide(client):
     page = client.get(response.headers["Location"]).get_data(as_text=True)
     assert "▶ Read to Me" in page
     assert ">Record<" not in page
+    assert 'id="player-voice"' in page and 'id="player-rate"' in page
+    assert '<option value="0.25">0.25×</option>' in page and '<option value="3.0">3×</option>' in page
     for scene in ("upload", "choose", "read", "follow", "edit", "rerender", "export", "assistant", "agent", "keys"):
         assert f'id="aa-scene-{scene}"' in page
     assert client.get("/static/help.css").status_code == 200

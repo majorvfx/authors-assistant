@@ -140,6 +140,14 @@
       <button type="button" class="studio-btn studio-btn--icon" data-action="back" title="Back 5 seconds (Ctrl+Alt+←)">⟲ 5</button>
       <button type="button" class="studio-btn studio-btn--icon studio-btn--primary" data-action="play" title="Play / pause (Ctrl+Space)" id="studio-play">▶</button>
       <button type="button" class="studio-btn studio-btn--icon" data-action="forward" title="Forward 5 seconds (Ctrl+Alt+→)">5 ⟳</button>
+      <label class="studio-player__field" title="Playback speed (no re-rendering needed)">Speed
+        <select id="player-rate">
+          {% for i in range(1, 13) %}{% set r = i * 0.25 %}<option value="{{ r }}"{% if r == 1 %} selected{% endif %}>{{ '%g' % r }}×</option>{% endfor %}
+        </select>
+      </label>
+      <label class="studio-player__field" title="Who reads to you. Press Read to Me after changing it to hear the new voice.">Voice
+        <select id="player-voice"></select>
+      </label>
       <span class="studio-player__now studio-muted" id="studio-now"></span>
       <span class="studio-time"><span id="studio-time-current">0:00</span> / <span id="studio-time-total">0:00</span></span>
     </div>
