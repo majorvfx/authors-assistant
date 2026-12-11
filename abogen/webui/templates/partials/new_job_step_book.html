@@ -184,7 +184,7 @@
       <div class="field-grid field-grid--compact">
         <div class="field field--file field--span-2">
           <label for="source_file">Source file</label>
-          <input type="file" id="source_file" name="source_file" accept=".txt,.pdf,.epub,.md,.markdown" {{ 'disabled' if readonly else '' }}>
+          <input type="file" id="source_file" name="source_file" accept=".txt,.pdf,.epub,.md,.markdown,.docx,.doc" {{ 'disabled' if readonly else '' }}>
           {% if pending %}
           <p class="hint">Current file: {{ pending.original_filename }}</p>
           {% endif %}

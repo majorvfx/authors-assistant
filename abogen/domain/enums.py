@@ -94,14 +94,16 @@ class InputFormat(str, Enum):
     PDF = "pdf"
     TXT = "txt"
     MD = "md"
+    DOCX = "docx"
+    DOC = "doc"
     SRT = "srt"
     ASS = "ass"
     VTT = "vtt"
 
     @property
     def is_book(self) -> bool:
-        """True for book/document formats (epub, pdf, txt, md)."""
-        return self in (self.EPUB, self.PDF, self.TXT, self.MD)
+        """True for book/document formats (epub, pdf, txt, md, docx, doc)."""
+        return self in (self.EPUB, self.PDF, self.TXT, self.MD, self.DOCX, self.DOC)
 
     @property
     def is_subtitle(self) -> bool:

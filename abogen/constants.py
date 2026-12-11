@@ -65,6 +65,8 @@ SUPPORTED_INPUT_FORMATS = [
     "epub",
     "pdf",
     "txt",
+    "docx",
+    "doc",
     "srt",
     "ass",
     "vtt",

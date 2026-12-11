@@ -10,6 +10,8 @@ from abogen.text_extractor import ExtractedChapter
 
 _SIGNIFICANT_LENGTH_THRESHOLDS: Dict[str, int] = {"epub": 1000, "markdown": 500}
 _MIN_SHORT_CONTENT: Dict[str, int] = {"epub": 240, "markdown": 160}
+# Word documents (.docx/.doc) use threshold 0: every non-empty section is kept,
+# because authors usually want every chapter or page of their own manuscript.
 _STRUCTURAL_KEYWORDS = (
     "preface",
     "prologue",
@@ -41,6 +43,8 @@ def infer_file_type(path: Path) -> str:
         return "pdf"
     if suffix == ".txt":
         return "text"
+    if suffix in {".docx", ".doc"}:
+        return "docx"
     return suffix.lstrip(".") or "text"
 
 
@@ -52,7 +56,7 @@ def looks_structural(title: str) -> bool:
 
 
 def chapter_label(file_type: str) -> str:
-    return "chapters" if file_type.lower() in {"epub", "markdown"} else "pages"
+    return "chapters" if file_type.lower() in {"epub", "markdown", "docx"} else "pages"
 
 
 def auto_select_relevant_chapters(
@@ -124,7 +128,7 @@ def update_metadata_for_chapter_count(
     if not metadata or count <= 0:
         return
 
-    label = "Chapters" if file_type.lower() in {"epub", "markdown"} else "Pages"
+    label = "Chapters" if file_type.lower() in {"epub", "markdown", "docx"} else "Pages"
     metadata["chapter_count"] = str(count)
 
     pattern = re.compile(r"\(\d+\s+(Chapters?|Pages?)\)")

@@ -97,7 +97,37 @@ def extract_from_path(path: Path) -> ExtractionResult:
         return _extract_markdown(path)
     if suffix == ".epub":
         return _extract_epub(path)
+    if suffix in {".docx", ".doc"}:
+        return _extract_word(path)
     raise ValueError(f"Unsupported input type: {suffix}")
+
+
+def _extract_word(path: Path) -> ExtractionResult:
+    from .word_extractor import read_word_file, split_into_sections
+
+    document = read_word_file(path)
+    sections, label = split_into_sections(document, path.stem)
+    chapters = [
+        ExtractedChapter(title=title, text=clean_text(text))
+        for title, text in sections
+        if text.strip()
+    ]
+    if not chapters:
+        chapters = [ExtractedChapter(title=path.stem, text="")]
+    description = document.subject
+    if document.keywords:
+        keywords_line = f"Keywords: {document.keywords}"
+        description = f"{description}\n\n{keywords_line}" if description else keywords_line
+    metadata_source = MetadataSource(
+        title=document.title or path.stem,
+        authors=[document.author] if document.author else [],
+        description=description,
+        publication_year=document.year,
+        language=document.language,
+    )
+    file_type = "docx" if label == "chapters" else "docx_pages"
+    metadata = _build_metadata_payload(metadata_source, len(chapters), file_type, path.stem)
+    return ExtractionResult(chapters=chapters, metadata=metadata)
 
 
 def _extract_plaintext(path: Path) -> ExtractionResult:
@@ -197,7 +227,7 @@ def _build_metadata_payload(
     authors_text = ", ".join(authors)
     if chapter_count <= 0:
         chapter_count = 1
-    chapter_label = "Chapters" if file_type in {"epub", "markdown"} else "Pages"
+    chapter_label = "Chapters" if file_type in {"epub", "markdown", "docx"} else "Pages"
     metadata = {
         "TITLE": title,
         "ARTIST": authors_text,
