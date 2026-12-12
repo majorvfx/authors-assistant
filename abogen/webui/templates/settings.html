@@ -28,6 +28,7 @@
       <button type="button" class="settings-nav__item{% if not llm_ready %} is-disabled{% endif %}" data-section="llm">LLM</button>
       <button type="button" class="settings-nav__item" data-section="normalization">Text Normalization</button>
       <button type="button" class="settings-nav__item" data-section="integrations">Integrations</button>
+      <button type="button" class="settings-nav__item" data-section="storage">Storage &amp; Memory</button>
       <button type="button" class="settings-nav__item" data-section="debug">Debug</button>
     </nav>
     <form action="{{ url_for('settings.update_settings') }}" method="post" class="settings__form">
@@ -522,6 +523,14 @@
               <button type="button" class="button button--ghost" data-action="audiobookshelf-test">Test connection</button>
               <span class="field__status" data-role="audiobookshelf-test-status" aria-live="polite"></span>
             </div>
+          </fieldset>
+        </section>
+
+        <section class="settings-panel" data-section="storage">
+          <fieldset class="settings__section">
+            <legend>Storage &amp; Memory</legend>
+            <p class="hint">See how much disk space and memory Author's Assistant is using, open the folders where its files are kept, and clear files it can make again.</p>
+            <div data-storage-panel="full" data-storage-api="{{ url_for('studio.api_storage')[:-8] }}" data-settings-url="{{ url_for('settings.settings_page') }}"></div>
           </fieldset>
         </section>
 

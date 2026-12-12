@@ -1018,6 +1018,48 @@
     if (entry) seek(entry.start);
   }
 
+  // ------------------------------------------------------------ disk use
+  const diskEl = $("studio-disk");
+  const storageApi = api.replace(/\/projects\/[^/]+$/, "");
+  const fmtSize = (bytes) => {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = Number(bytes) || 0;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+  };
+  let diskTimer = null;
+  async function refreshDisk() {
+    if (!diskEl) return;
+    try {
+      const info = await request("/storage");
+      diskEl.innerHTML = "";
+      diskEl.append("On disk: ");
+      const total = document.createElement("b");
+      total.textContent = fmtSize(info.total);
+      diskEl.append(total);
+      if (info.exports) diskEl.append(` (exports ${fmtSize(info.exports)})`);
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open folder";
+      open.addEventListener("click", async () => {
+        const response = await fetch(`${storageApi}/storage/open`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: "project", project_id: root.dataset.projectId }),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          setStatus(data.error || "Couldn't open the folder.");
+        }
+      });
+      diskEl.append(open);
+    } catch (_) { /* not important */ }
+  }
+  function refreshDiskSoon() {
+    clearTimeout(diskTimer);
+    diskTimer = setTimeout(refreshDisk, 1500);
+  }
+
   let renderLoader = null;
   function showRenderProgress(job, active) {
     const box = $("studio-render-progress");
@@ -1050,6 +1092,7 @@
     $("studio-stop").hidden = !active;
     root.classList.toggle("is-rendering", active);
     showRenderProgress(job, active);
+    refreshDiskSoon();
     const listen = audio.paused ? " Press ▶ to listen while it works." : "";
     if (job.status === "queued") setStatus(`Rendering to recreate the recording… getting ready (${plural(job.total, "paragraph")}).`);
     else if (job.status === "running" && job.done === 0) setStatus(`Rendering to recreate the recording… warming up the voice (${plural(job.total, "paragraph")}).`);
@@ -1325,7 +1368,7 @@
   exportScope.addEventListener("change", updateExportNote);
   exportEl.addEventListener("click", (event) => {
     const button = event.target.closest("[data-export]");
-    if (button) runExport(button.dataset.export, button.dataset.format);
+    if (button) Promise.resolve(runExport(button.dataset.export, button.dataset.format)).finally(refreshDiskSoon);
   });
   document.addEventListener("click", (event) => {
     if (event.isTrusted && exportEl.open && !exportEl.contains(event.target)) exportEl.open = false;
@@ -1523,6 +1566,7 @@
     }
     state.revision = state.project.revision || null;
     showVoice(state.project.voice);
+    refreshDisk();
     await setRange(defaultRange());
     try {
       const running = (await request("/jobs")).jobs.find((j) => j.status === "running" || j.status === "queued");

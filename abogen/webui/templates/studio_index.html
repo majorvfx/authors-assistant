@@ -40,6 +40,8 @@
       {% endif %}
     </div>
 
+    <div class="card studio-home__storage" data-storage-panel="compact" data-storage-api="{{ url_for('studio.api_storage')[:-8] }}" data-settings-url="{{ url_for('settings.settings_page') }}"></div>
+
     <details class="card studio-home__agent">
       <summary><h2>Work with an AI agent</h2></summary>
       <p class="studio-muted">Two ways to get AI help with edits:</p>

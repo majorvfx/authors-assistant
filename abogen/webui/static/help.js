@@ -151,6 +151,7 @@
       how: [
         "Drag the thin bars between panes to resize them. The app remembers your layout.",
         "The sun/moon button at the top switches between light and dark mode.",
+        "Settings › Storage & Memory (and the Storage card on the Editor home page) shows how much disk space and memory the app uses, opens its folders and clears the cache.",
         "Reopen this guide any time from “? Help” at the top of the page.",
       ],
       tip: "Everything stays on your computer unless you use a cloud AI model.",

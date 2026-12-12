@@ -57,6 +57,8 @@ Recording uses an NVIDIA GPU when there is one, which is much faster. Anyone wit
 
 
 New here? Click **? Help** at the top of any page for the Getting Started guide: animated walk-throughs of every step, plus a "Show me on screen" tour that points at the real buttons.
+
+**Storage & memory.** The Editor home page and **Settings › Storage & Memory** show how much disk space the app uses (documents, audio, exports, voice models, temporary files) and how much memory (RAM and graphics card). They open each folder in Explorer and clear the cache or old exports. The voice model unloads itself after 15 idle minutes.
 Other shortcuts: **Ctrl+Alt+←/→** jump back or forward five seconds, and **Alt+click** in your edits plays that paragraph.
 
 **Old .doc files** need [LibreOffice](https://www.libreoffice.org/) installed for the conversion, or save them as .docx from Word first.

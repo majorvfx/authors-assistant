@@ -558,3 +558,106 @@ def api_assistant(project_id: str):
         return jsonify({"error": f"The AI request failed: {exc}"}), 502
     result["paragraph_count"] = len(paragraphs)
     return jsonify(result)
+
+
+# ---------------------------------------------------------------- storage
+def _storage_dirs() -> Dict[str, Optional[Path]]:
+    uploads = current_app.config.get("UPLOAD_FOLDER")
+    outputs = current_app.config.get("OUTPUT_FOLDER")
+    return {
+        "uploads": Path(uploads) if uploads else None,
+        "outputs": Path(outputs) if outputs else None,
+    }
+
+
+def _is_local_request() -> bool:
+    return (request.remote_addr or "") in {"127.0.0.1", "::1", "localhost"}
+
+
+@studio_bp.get("/api/storage")
+def api_storage():
+    from abogen.studio.storage import storage_report
+
+    generator = current_app.extensions.get("studio_generator")
+    dirs = _storage_dirs()
+    report = storage_report(
+        get_store(),
+        uploads=dirs["uploads"],
+        outputs=dirs["outputs"],
+        voice_loaded=bool(generator and generator.voice_loaded),
+    )
+    report["can_open"] = _is_local_request()
+    report["busy"] = generator.busy_project_ids() if generator else []
+    return jsonify(report)
+
+
+@studio_bp.post("/api/storage/clear")
+def api_storage_clear():
+    from abogen.studio.storage import clear_cache, clear_exports
+
+    what = (request.get_json(silent=True) or {}).get("what")
+    generator = current_app.extensions.get("studio_generator")
+    busy = generator.busy_project_ids() if generator else []
+    if what == "cache":
+        result = clear_cache(get_store(), uploads=_storage_dirs()["uploads"], busy_projects=busy)
+    elif what == "exports":
+        result = clear_exports(get_store(), busy_projects=busy)
+    else:
+        return jsonify({"error": "what must be 'cache' or 'exports'"}), 400
+    result["skipped_busy"] = busy
+    return jsonify(result)
+
+
+@studio_bp.post("/api/storage/open")
+def api_storage_open():
+    from abogen.studio.storage import model_cache_dir, open_folder
+
+    if not _is_local_request():
+        return jsonify({"error": "Folders can only be opened on the computer running the app."}), 403
+    data = request.get_json(silent=True) or {}
+    key = data.get("key")
+    store = get_store()
+    dirs = _storage_dirs()
+    targets: Dict[str, Optional[Path]] = {
+        "documents": store.root,
+        "models": model_cache_dir(),
+        "uploads": dirs["uploads"],
+        "outputs": dirs["outputs"],
+    }
+    if key == "project":
+        project_id = str(data.get("project_id") or "")
+        if not project_id or project_id not in {p.name for p in store.root.iterdir() if p.is_dir()}:
+            return jsonify({"error": "unknown document"}), 404
+        path: Optional[Path] = store.project_dir(project_id)
+    else:
+        path = targets.get(key)
+    if path is None:
+        return jsonify({"error": "unknown folder"}), 400
+    try:
+        open_folder(path)
+    except Exception as exc:
+        return jsonify({"error": f"Could not open the folder: {exc}", "path": str(path)}), 500
+    return jsonify({"opened": str(path)})
+
+
+@studio_bp.post("/api/storage/unload-voice")
+def api_storage_unload_voice():
+    generator = current_app.extensions.get("studio_generator")
+    if generator is None:
+        return jsonify({"unloaded": True})
+    if not generator.unload_voice():
+        return jsonify({"error": "Rendering is in progress. Stop it first or wait until it finishes."}), 409
+    return jsonify({"unloaded": True})
+
+
+@studio_bp.get("/api/projects/<project_id>/storage")
+def api_project_storage(project_id: str):
+    from abogen.studio.storage import folder_size
+
+    _load_or_404(project_id)
+    directory = get_store().project_dir(project_id)
+    return jsonify({
+        "total": folder_size(directory),
+        "audio": folder_size(directory / "audio"),
+        "exports": folder_size(directory / "exports"),
+    })

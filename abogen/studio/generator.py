@@ -70,6 +70,18 @@ class TTSBackend:
                 self._pipelines[key] = pipeline
         return pipeline, device != "cpu"
 
+    def unload(self) -> None:
+        """Drop the loaded voice models so their memory is given back."""
+        with self._lock:
+            self._pipelines.clear()
+        from abogen.studio.storage import free_gpu_memory
+
+        free_gpu_memory()
+
+    @property
+    def loaded(self) -> bool:
+        return bool(self._pipelines)
+
     def _prepare_text(self, text: str, voice: VoiceSettings) -> str:
         if (voice.tts_provider or "kokoro").lower() == "supertonic":
             return text
@@ -279,6 +291,27 @@ class StudioGenerator:
             job.finished_at = time.time()
         return job
 
+    def busy_project_ids(self) -> List[str]:
+        """Documents with a queued or running render."""
+        with self._lock:
+            return sorted({j.project_id for j in self._jobs.values() if j.status in ("queued", "running")})
+
+    @property
+    def voice_loaded(self) -> bool:
+        backend = self._backend
+        if backend is None:
+            return False
+        return bool(getattr(backend, "loaded", True))
+
+    def unload_voice(self) -> bool:
+        """Free the voice model's memory. Returns False while rendering."""
+        if self.busy_project_ids():
+            return False
+        backend = self._backend
+        if backend is not None and hasattr(backend, "unload"):
+            backend.unload()
+        return True
+
     def run_job_now(self, job_id: str) -> GenerationJob:
         """Run a queued job on the calling thread (used by tests and CLI)."""
         job = self.get(job_id)
@@ -293,9 +326,18 @@ class StudioGenerator:
             self._thread = threading.Thread(target=self._worker, name="studio-generator", daemon=True)
             self._thread.start()
 
+    # The voice model is unloaded after this long with nothing to render.
+    IDLE_UNLOAD_SECONDS = 15 * 60
+
     def _worker(self) -> None:
         while True:
-            job_id = self._queue.get()
+            try:
+                job_id = self._queue.get(timeout=self.IDLE_UNLOAD_SECONDS)
+            except queue.Empty:
+                if self.voice_loaded:
+                    logger.info("[studio] Idle: unloading the voice model to free memory")
+                    self.unload_voice()
+                continue
             try:
                 job = self.get(job_id)
             except KeyError:
