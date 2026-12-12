@@ -107,6 +107,8 @@ def create_app(config: Optional[dict[str, Any]] = None) -> Flask:
             # limit above.
             "MAX_FORM_MEMORY_SIZE": 10 * 1024 * 1024,
             "MAX_FORM_PARTS": 10_000,
+            # Pick up updated page templates after an update without a restart.
+            "TEMPLATES_AUTO_RELOAD": True,
         }
         if config:
             base_config.update(config)
