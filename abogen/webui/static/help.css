@@ -15,6 +15,7 @@ body.aa-help-open { overflow: hidden; }
   font: inherit;
   cursor: pointer;
 }
+.top-actions button.btn { background: transparent; font: inherit; }
 .help-button__mark {
   display: inline-grid;
   place-items: center;

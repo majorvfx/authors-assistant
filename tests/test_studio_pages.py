@@ -221,3 +221,6 @@ def test_read_to_me_button_and_getting_started_guide(client):
     for scene in ("upload", "choose", "read", "follow", "edit", "rerender", "export", "assistant", "agent", "keys"):
         assert f'id="aa-scene-{scene}"' in page
     assert client.get("/static/help.css").status_code == 200
+    assert 'id="aa-loader-template"' in page and 'id="studio-render-progress"' in page
+    for asset in ("loader.js", "loader.css"):
+        assert client.get(f"/static/{asset}").status_code == 200

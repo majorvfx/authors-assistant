@@ -1018,10 +1018,38 @@
     if (entry) seek(entry.start);
   }
 
+  let renderLoader = null;
+  function showRenderProgress(job, active) {
+    const box = $("studio-render-progress");
+    if (!box || !window.aaLoader) return;
+    if (!active) {
+      if (renderLoader) { renderLoader.remove(); renderLoader = null; }
+      box.hidden = true;
+      return;
+    }
+    if (!renderLoader) renderLoader = window.aaLoader.mount(box, { size: "small" });
+    box.hidden = false;
+    const total = job.total || 0;
+    if (job.status === "queued" || !job.done) {
+      renderLoader.set({
+        title: "Rendering to recreate the recording",
+        detail: job.status === "queued" ? "Getting ready" : "Warming up the voice",
+        progress: null,
+      });
+    } else {
+      renderLoader.set({
+        title: "Rendering to recreate the recording",
+        detail: `${job.done} of ${plural(total, "paragraph")}`,
+        progress: total ? job.done / total : null,
+      });
+    }
+  }
+
   function showJob(job) {
     const active = job.status === "queued" || job.status === "running";
     $("studio-stop").hidden = !active;
     root.classList.toggle("is-rendering", active);
+    showRenderProgress(job, active);
     const listen = audio.paused ? " Press ▶ to listen while it works." : "";
     if (job.status === "queued") setStatus(`Rendering to recreate the recording… getting ready (${plural(job.total, "paragraph")}).`);
     else if (job.status === "running" && job.done === 0) setStatus(`Rendering to recreate the recording… warming up the voice (${plural(job.total, "paragraph")}).`);

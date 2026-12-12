@@ -1,0 +1,151 @@
+/* Loading animation: the quill writes four lines, the page drops onto the
+   stack, a new sheet arrives. One cycle is 4.8s. Flat colours only. */
+
+.aa-loader {
+  --cycle: 4.8s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  width: min(360px, 100%);
+  text-align: center;
+  color: var(--text);
+}
+.aa-loader__art { width: 140px; height: auto; overflow: visible; }
+.aa-loader__text p { margin: 0; }
+.aa-loader__title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  color: var(--text-strong);
+}
+.aa-loader__title::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: aa-loader-dots 1.4s steps(4) infinite;
+}
+@keyframes aa-loader-dots {
+  0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; }
+}
+.aa-loader__detail { margin-top: 0.25rem !important; font-size: 0.88rem; color: var(--muted); min-height: 1.2em; }
+.aa-loader__progress {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+}
+.aa-loader__bar {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(var(--fg-rgb), 0.1);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  overflow: hidden;
+}
+.aa-loader__bar span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--accent);
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}
+.aa-loader.is-indeterminate .aa-loader__bar span {
+  width: 35%;
+  transition: none;
+  animation: aa-loader-sweep 1.5s ease-in-out infinite;
+}
+@keyframes aa-loader-sweep {
+  0% { left: -35%; }
+  100% { left: 100%; }
+}
+.aa-loader__percent {
+  min-width: 2.6rem;
+  text-align: right;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 600;
+}
+.aa-loader.is-indeterminate .aa-loader__percent { display: none; }
+
+/* --- the drawing */
+.aa-loader__paper { fill: var(--bg-alt); stroke: var(--text); stroke-width: 1.6; }
+.aa-loader__fold { stroke: var(--text); stroke-width: 1.4; fill: var(--panel); }
+.aa-loader__stack path { fill: var(--bg-alt); stroke: var(--text); stroke-width: 1.2; }
+.aa-loader__stack-top { animation: aa-loader-stack var(--cycle) ease infinite; }
+.aa-loader__line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.aa-loader__line--1 { animation: aa-loader-line1 var(--cycle) linear infinite; }
+.aa-loader__line--2 { animation: aa-loader-line2 var(--cycle) linear infinite; }
+.aa-loader__line--3 { animation: aa-loader-line3 var(--cycle) linear infinite; }
+.aa-loader__line--4 { animation: aa-loader-line4 var(--cycle) linear infinite; }
+@keyframes aa-loader-line1 { 0%, 5% { stroke-dashoffset: 1; } 22%, 92% { stroke-dashoffset: 0; } 93%, 100% { stroke-dashoffset: 1; } }
+@keyframes aa-loader-line2 { 0%, 24% { stroke-dashoffset: 1; } 41%, 92% { stroke-dashoffset: 0; } 93%, 100% { stroke-dashoffset: 1; } }
+@keyframes aa-loader-line3 { 0%, 43% { stroke-dashoffset: 1; } 60%, 92% { stroke-dashoffset: 0; } 93%, 100% { stroke-dashoffset: 1; } }
+@keyframes aa-loader-line4 { 0%, 62% { stroke-dashoffset: 1; } 73%, 92% { stroke-dashoffset: 0; } 93%, 100% { stroke-dashoffset: 1; } }
+
+.aa-loader__sheet { animation: aa-loader-sheet var(--cycle) ease-in-out infinite; transform-box: view-box; transform-origin: 54px 92px; }
+@keyframes aa-loader-sheet {
+  0%, 77% { transform: none; opacity: 1; }
+  88% { transform: translateY(6px) scaleY(0.06); opacity: 1; }
+  90% { transform: translateY(6px) scaleY(0.06); opacity: 0; }
+  91% { transform: translateY(-14px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes aa-loader-stack {
+  0%, 86% { fill: var(--bg-alt); }
+  89%, 95% { fill: var(--accent); }
+  100% { fill: var(--bg-alt); }
+}
+
+.aa-loader__feather { fill: var(--accent); fill-opacity: 0.35; stroke: var(--text); stroke-width: 1.6; }
+.aa-loader__shaft { stroke: var(--text); stroke-width: 1.6; }
+.aa-loader__quill { animation: aa-loader-quill var(--cycle) linear infinite; }
+/* The nib follows each line as it's drawn, hops back, and lifts away while
+   the page is filed. */
+@keyframes aa-loader-quill {
+  0% { transform: translate(92px, 22px); }
+  5% { transform: translate(30px, 30px); }
+  22% { transform: translate(78px, 30px); }
+  24% { transform: translate(30px, 42px); }
+  41% { transform: translate(78px, 42px); }
+  43% { transform: translate(30px, 54px); }
+  60% { transform: translate(78px, 54px); }
+  62% { transform: translate(30px, 66px); }
+  73% { transform: translate(60px, 66px); }
+  82%, 100% { transform: translate(92px, 22px); }
+}
+
+/* --- sizes and placement */
+.aa-loader--small { flex-direction: row; gap: 0.7rem; width: 100%; text-align: left; }
+.aa-loader--small .aa-loader__art { width: 58px; flex: none; }
+.aa-loader--small .aa-loader__text { flex: none; max-width: 45%; }
+.aa-loader--small .aa-loader__title { font-family: inherit; font-size: 0.9rem; font-weight: 600; }
+.aa-loader--small .aa-loader__detail { font-size: 0.8rem; margin-top: 0 !important; }
+.aa-loader--small .aa-loader__progress { flex: 1; min-width: 6rem; }
+
+.aa-loader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(var(--surface-rgb), 0.985);
+  animation: aa-loader-in 0.2s ease-out;
+}
+:root[data-theme="light"] .aa-loader-overlay { background: rgba(247, 245, 240, 0.985); }
+@keyframes aa-loader-in { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .aa-loader__quill, .aa-loader__sheet, .aa-loader__stack-top, .aa-loader__line { animation-duration: 9.6s; }
+}

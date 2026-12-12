@@ -70,10 +70,39 @@
     input.files = event.dataTransfer.files;
     show();
   });
-  form.addEventListener("submit", () => {
+  // Upload with a progress bar, then wait while the document is read.
+  form.addEventListener("submit", (event) => {
+    if (!window.aaLoader || !window.XMLHttpRequest || !input.files.length) return;
+    event.preventDefault();
     const button = document.getElementById("studio-upload-button");
     button.disabled = true;
-    button.textContent = "Reading the document…";
+    const file = input.files[0];
+    const loader = window.aaLoader.overlay({ title: "Uploading your manuscript", detail: file.name, progress: 0 });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", form.action);
+    xhr.upload.addEventListener("progress", (e) => {
+      if (e.lengthComputable) loader.set({ progress: (e.loaded / e.total) * 0.35 });
+    });
+    xhr.upload.addEventListener("load", () => {
+      loader.set({ title: "Reading your document", detail: "Finding chapters, pages and paragraphs", progress: 0.35 });
+      // Reading has no exact progress; creep toward 95% so it's clearly moving.
+      let value = 0.35;
+      const creep = setInterval(() => {
+        value += (0.95 - value) * 0.06;
+        loader.set({ progress: value });
+      }, 400);
+      xhr.addEventListener("loadend", () => clearInterval(creep));
+    });
+    xhr.addEventListener("load", () => {
+      loader.set({ title: "Opening the editor", detail: "", progress: 1 });
+      window.location.href = xhr.responseURL || form.action;
+    });
+    xhr.addEventListener("error", () => {
+      loader.remove();
+      button.disabled = false;
+      window.location.href = `${window.location.pathname}?error=${encodeURIComponent("The upload didn't finish. Check that the app is still running and try again.")}`;
+    });
+    xhr.send(new FormData(form));
   });
   document.addEventListener("click", async (event) => {
     const copy = event.target.closest("[data-copy]");

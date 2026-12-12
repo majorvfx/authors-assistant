@@ -1,0 +1,39 @@
+{# Loading animation: the logo's quill writes a page, the finished page drops
+   onto the stack, and a fresh sheet comes in. Used by loader.js. #}
+<template id="aa-loader-template">
+  <div class="aa-loader" role="status" aria-live="polite">
+    <svg class="aa-loader__art" viewBox="0 0 120 112" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- finished pages -->
+      <g class="aa-loader__stack">
+        <path d="M22 100 h62 l3 3 h-62 z" />
+        <path d="M24 96 h62 l3 3 h-62 z" />
+        <path class="aa-loader__stack-top" d="M26 92 h62 l3 3 h-62 z" />
+      </g>
+      <!-- the page being written -->
+      <g class="aa-loader__sheet">
+        <rect class="aa-loader__paper" x="22" y="10" width="64" height="78" rx="2.5" />
+        <path class="aa-loader__fold" d="M74 10 v10 h12" />
+        <path class="aa-loader__line aa-loader__line--1" pathLength="1" d="M30 30 q3 -3 6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0" />
+        <path class="aa-loader__line aa-loader__line--2" pathLength="1" d="M30 42 q3 -3 6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0" />
+        <path class="aa-loader__line aa-loader__line--3" pathLength="1" d="M30 54 q3 -3 6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0 t6 0" />
+        <path class="aa-loader__line aa-loader__line--4" pathLength="1" d="M30 66 q3 -3 6 0 t6 0 t6 0 t6 0 t6 0" />
+      </g>
+      <!-- the quill from the logo; its nib is at 0,0 -->
+      <g class="aa-loader__quill">
+        <g transform="translate(-33 -39.5)">
+          <path class="aa-loader__feather" d="M34 36.5 C 35.5 26.5, 42.5 15, 57 4.5 C 55.5 15.5, 49 26, 37 34 Z" />
+          <path class="aa-loader__shaft" d="M33 39.5 L 53 10.5" />
+          <path class="aa-loader__shaft" d="M43.2 25 l 4.6 -0.5 M 47.2 19.4 l 4.2 -0.8" stroke-width="1.2" />
+        </g>
+      </g>
+    </svg>
+    <div class="aa-loader__text">
+      <p class="aa-loader__title"></p>
+      <p class="aa-loader__detail"></p>
+    </div>
+    <div class="aa-loader__progress">
+      <div class="aa-loader__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      <span class="aa-loader__percent"></span>
+    </div>
+  </div>
+</template>

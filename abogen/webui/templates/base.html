@@ -15,6 +15,7 @@
   <link rel="icon" href="{{ url_for('static', filename='logo.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='help.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='loader.css') }}">
   <script src="https://unpkg.com/htmx.org@2.0.3"></script>
   <script src="https://unpkg.com/hyperscript.org@0.9.12"></script>
 </head>
@@ -58,6 +59,8 @@
     });
   </script>
   {% include "partials/help.html" %}
+  {% include "partials/loader.html" %}
+  <script src="{{ url_for('static', filename='loader.js') }}"></script>
   <script src="{{ url_for('static', filename='help.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
